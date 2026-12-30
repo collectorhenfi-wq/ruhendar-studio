@@ -64,6 +64,7 @@ const animSchema = z.object({
 }).optional()
 
 const shapeNames = [...shapes.keys()]
+const particles=z.object({type:z.enum(['Api','Salju','Bintang','Portal','Hujan','Percikan','Aura','Kunang-kunang']),color:colorHex,speed:z.number().min(.1).max(5),size:z.number().min(.1).max(8),count:z.int().min(8).max(300)})
 const objectSchema = z.object({
   name: objName,
   kind: z.enum(shapeNames),
@@ -81,6 +82,7 @@ const objectSchema = z.object({
   opacity: unit.default(1),
   emissive: colorHex.default('#000000'),
   emissiveIntensity: z.number().min(0).max(5).default(0),
+  fx:particles.optional(),
   anim: animSchema,
 })
 const sceneSchema = z.array(objectSchema).max(500)
@@ -144,6 +146,44 @@ db.run(`CREATE TABLE IF NOT EXISTS studio_projects(
  id INTEGER PRIMARY KEY, email TEXT NOT NULL, name TEXT NOT NULL, active INTEGER NOT NULL,
  scene TEXT NOT NULL, stamp INTEGER NOT NULL, preview TEXT, preview_rev INTEGER)`)
 db.run('CREATE UNIQUE INDEX IF NOT EXISTS one_active ON studio_projects(email) WHERE active=1')
+db.run('CREATE TABLE IF NOT EXISTS studio_camera(project INTEGER PRIMARY KEY,command TEXT)')
+function cameraFor(id){return JSON.parse(q('SELECT command FROM studio_camera WHERE project=?').get(id)?.command||'null')}
+// Only digests live on the server. Approval and invite expire on restart.
+const invites=new Map()
+function revokeInvite(email){
+  const link=invites.get(email)
+  if(link)q('UPDATE mcp_clients SET revoked=1 WHERE email=? AND id=?').run(email,link.id)
+  invites.delete(email)
+}
+function inviteFor(email){
+  const link=invites.get(email)
+  if(link && (link.until<=Date.now() || current(email).id!==link.project)){revokeInvite(email);return null}
+  return link
+}
+function inviteInfo(email){
+  const link=inviteFor(email)
+  return link?{id:link.id,name:link.name,status:link.status,until:link.until}:null
+}
+setInterval(()=>{for(const [email,l] of invites)if(l.until<=Date.now())revokeInvite(email)},60000)
+async function handleInvite(req,code,ip){
+  const digest=hash(code)
+  const link=[...invites.values()].find(l=>l.digest===digest)
+  if(!link||!inviteFor(link.email))return err('ID tidak aktif.',403)
+  if(req.method!=='POST')return new Response(null,{status:405,headers:{Allow:'POST'}})
+  const raw=await req.text()
+  let body;try{body=JSON.parse(raw)}catch{return err('JSON tidak valid',400)}
+  if(!body||typeof body.method!=='string'||inviteFor(link.email)!==link)return err('Permintaan tidak valid',400)
+  if(link.status==='waiting')link.status='pending'
+  const next=new Request('https://ruhendar.kiospanel.my.id/mcp',{method:'POST',headers:req.headers,body:raw})
+  if(link.status!=='approved'){
+    if(!['initialize','notifications/initialized','tools/list','ping'].includes(body.method))return err('Tunggu persetujuan di Studio.',403)
+    const server=buildMcpServer({scene:'[]'})
+    const transport=new Transport({sessionIdGenerator:undefined,enableJsonResponse:true})
+    await server.connect(transport);return transport.handleRequest(next)
+  }
+  const u=q('SELECT email,scene,rev FROM users WHERE email=?').get(link.email)
+  return handleMcpRequest(next,u,ip,link)
+}
 function current(email){
  const existing=q('SELECT id,name FROM studio_projects WHERE email=? AND active=1').get(email)
  if(existing)return existing
@@ -165,6 +205,7 @@ const switchProject=db.transaction((u,a)=>{
  const next=q('SELECT id,name,scene FROM studio_projects WHERE email=? AND id=?').get(u.email,id)
  if(!next)return err('Proyek tidak ditemukan.',404)
  if(id!==old.id){
+   revokeInvite(u.email)
    q('UPDATE studio_projects SET scene=?,active=0,preview_rev=CASE WHEN preview_rev=? THEN preview_rev ELSE NULL END WHERE id=?').run(row.scene,row.rev,old.id)
    q('UPDATE studio_projects SET active=1,stamp=?,preview_rev=CASE WHEN preview_rev IS NOT NULL THEN ? ELSE NULL END WHERE id=?').run(now,row.rev+1,id)
    q('UPDATE users SET scene=?,rev=rev+1 WHERE email=?').run(next.scene,u.email)
@@ -172,7 +213,11 @@ const switchProject=db.transaction((u,a)=>{
  return json({id})
 })
 let TOTAL_MCP_TOOLS=0
-function buildMcpServer(u) {
+function buildMcpServer(u, link=null) {
+  function authorized(){
+    return u.email && (!link || (inviteFor(u.email)===link && link.status==='approved')) && q('SELECT rev FROM users WHERE email=?').get(u.email)?.rev===u.rev
+  }
+  const stale={isError:true,content:[{type:'text',text:'Akses atau revisi berubah. Muat ulang.'}]}
   const server = new McpServer({ name: 'ruhendar-mcp-server', version: '2.0.0' })
   let scene = normalizeScene(JSON.parse(u.scene || '[]'))
 
@@ -187,8 +232,9 @@ function buildMcpServer(u) {
         annotations: { readOnlyHint: read, destructiveHint: !read, idempotentHint: read, openWorldHint: false },
       },
       args => {
+        if(!authorized())return stale
         let result = fn(args)
-        if (!read && !result.error) {
+        if (!read && !['set_camera','frame_camera'].includes(id) && !result.error) {
           const parsed = sceneSchema.safeParse(scene)
           if (!parsed.success || !save(u, parsed.data, u.rev)) {
             result = { error: 'Gagal menyimpan scene. Periksa batas 500 objek atau muat ulang.' }
@@ -374,8 +420,25 @@ function buildMcpServer(u) {
     for(let n=1;n<=a.count;n++)scene.push({...structuredClone(o),p:o.p.map((v,i)=>v+n*a.step[i])})
     return {start,count:a.count}
   })
+  const cameraArgs={fov:z.number().min(15).max(90).default(42),grid:z.boolean().default(false),dark:z.boolean().default(false)}
+  function aim(a){
+    const id=current(u.email).id
+    const command={...a,serial:crypto.randomUUID()}
+    q('INSERT OR REPLACE INTO studio_camera(project,command) VALUES(?,?)').run(id,JSON.stringify(command))
+    q('UPDATE studio_projects SET preview_rev=NULL WHERE id=?').run(id)
+    return {camera:command,next:'Buka editor landscape, tunggu sekitar 5 detik lalu panggil ruhendar_screenshot.'}
+  }
+  tool('set_camera','Atur kamera screenshot, posisi dan target [x,y,z]. Editor harus terbuka.',{...cameraArgs,position:vec,target:vec},a=>a.position.every((v,i)=>v===a.target[i])?{error:'Posisi dan target harus berbeda.'}:aim(a))
+  tool('frame_camera','Komposisi otomatis seluruh proyek atau objek menurut index.',{...cameraArgs,index:idx.optional(),angle:z.enum(['depan','belakang','kanan','kiri','atas','isometrik','rendah']).default('isometrik'),padding:z.number().min(1).max(4).default(1.25)},a=>a.index!==undefined&&!scene[a.index]?{error:'Indeks tidak ada.'}:aim(a))
+  tool('get_camera','Lihat perintah kamera MCP terakhir.',{},()=>({camera:cameraFor(current(u.email).id)}),true)
+  tool('set_vfx','Pasang efek partikel pada objek untuk editor dan screenshot.',{index:idx,...particles.shape},({index,...fx})=>{
+    if(!scene[index])return {error:'Indeks tidak ada.'};scene[index].fx=fx;return {index,fx}
+  })
+  tool('remove_vfx','Hapus efek pada objek.',{index:idx},({index})=>{if(!scene[index])return {error:'Indeks tidak ada.'};delete scene[index].fx;return {index}})
+  tool('list_vfx','Pilihan efek partikel.',{},()=>({types:particles.shape.type.options}),true)
   tool('project_info','Nama proyek aktif, revisi, jumlah objek dan pilihan tekstur.',{},()=>({...current(u.email),rev:u.rev,objects:scene.length,textures:finishes}),true)
   server.registerTool('ruhendar_screenshot',{description:'Gambar JPEG kanvas proyek aktif pada revisi terkini. Buka editor dan tunggu autosave atau tekan Save Project.',inputSchema:z.object({}),annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false,idempotentHint:true}},()=>{
+    if(!authorized())return stale
     const snap=q('SELECT preview,name FROM studio_projects JOIN users USING(email) WHERE email=? AND active=1 AND preview_rev=users.rev').get(u.email)
     if(!snap?.preview)return {isError:true,content:[{type:'text',text:'Belum ada pratinjau terbaru. Buka editor proyek dan tekan Save Project.'}]}
     return {content:[{type:'text',text:snap.name},{type:'image',mimeType:'image/jpeg',data:snap.preview}]}
@@ -385,7 +448,7 @@ function buildMcpServer(u) {
 }
 
 buildMcpServer({scene:'[]'})
-async function handleMcpRequest(req, u, ip) {
+async function handleMcpRequest(req, u, ip, link=null) {
   const started = Date.now()
   const rawText = req.method === 'POST' ? await req.text() : ''
   let body = null
@@ -393,8 +456,9 @@ async function handleMcpRequest(req, u, ip) {
 
   const ua = req.headers.get('user-agent') || ''
   const customClient = req.headers.get('x-mcp-client') || ''
-  const clientName = detectClient(body?.params?.clientInfo, ua, customClient)
-  const clientId = hash(`${u.email}|${clientName}|${ip || 'local'}`).slice(0, 16)
+  if(link && (inviteFor(u.email)!==link || link.status!=='approved'))return err('Akses dicabut',403)
+  const clientName = link?'ChatGPT · ID '+link.id.slice(-6):detectClient(body?.params?.clientInfo, ua, customClient)
+  const clientId = link?.id || hash(`${u.email}|${clientName}|${ip || 'local'}`).slice(0, 16)
   const now = Date.now()
 
   // Upsert connected client
@@ -407,7 +471,7 @@ async function handleMcpRequest(req, u, ip) {
       .run(clientId, u.email, clientName, ua.slice(0, 120), ip || 'local', now, now)
   }
 
-  const server = buildMcpServer(u)
+  const server = buildMcpServer(u,link)
   const transport = new Transport({ sessionIdGenerator: undefined, enableJsonResponse: true })
   await server.connect(transport)
 
@@ -521,6 +585,7 @@ const STATIC_FILES = new Map([
   ['/', 'public/index.html'],
   ['/mcp-ui', 'public/mcp-ui.html'],
   ['/style.css', 'public/style.css'],
+  ['/pair.js','public/pair.js'],
   ['/app.js', 'public/app.js'],
   ['/editor.js', 'public/editor.js'],
   ['/island.svg', 'public/island.svg'],
@@ -538,6 +603,7 @@ Bun.serve({
     const ip = srv.requestIP(req)?.address || ''
     const origin = h.get('origin')
 
+    if(/^\/mcp\/chatgpt\/[a-f0-9]{64}$/.test(path))return handleInvite(req,path.split('/').pop(),ip)
     // CORS / Origin protection for browser-mutating routes (allow external MCP clients on /mcp)
     if (path !== '/mcp' && ((origin && URL.canParse(origin) && new URL(origin).host !== h.get('host')) || origin === 'null')) {
       return err('Origin tidak diizinkan', 403)
@@ -566,7 +632,7 @@ Bun.serve({
       return row?.preview ? new Response(Buffer.from(row.preview,'base64'),{headers:{'Content-Type':'image/jpeg','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}}):err('Tidak tersedia',404)
     }
     if (path === '/scene' && req.method === 'GET') {
-      return json(sessionUser ? { project:current(sessionUser.email), scene: normalizeScene(JSON.parse(sessionUser.scene || '[]')), rev: sessionUser.rev, email: sessionUser.email } : null)
+      return json(sessionUser ? { project:current(sessionUser.email), camera:cameraFor(current(sessionUser.email).id), scene: normalizeScene(JSON.parse(sessionUser.scene || '[]')), rev: sessionUser.rev, email: sessionUser.email } : null)
     }
 
     if (['/mcp/status','/mcp/preview'].includes(path) && req.method === 'GET') {
@@ -626,6 +692,7 @@ Bun.serve({
       const tokenArg = String(a.token || '').trim().replace(/^Bearer\s+/i, '')
       const u = !tokenArg ? sessionUser : (/^[a-f0-9]{64}$/i.test(tokenArg) && q('SELECT email,scene,rev,api,api_plain FROM users WHERE api=?').get(hash(tokenArg)))
       if (!u) return err('Tidak diizinkan.', 401)
+      if(inviteFor(u.email)?.id===a.client_id)revokeInvite(u.email)
       q('UPDATE mcp_clients SET revoked=1 WHERE email=? AND id=?').run(u.email, String(a.client_id || ''))
       return json(getMcpDashboardData(u, req.url, true))
     }
@@ -665,6 +732,24 @@ Bun.serve({
     }
 
     if (!sessionUser) return err('Masuk kembali.', 401)
+    if(path==='/pair'){
+      if(origin && origin!=='https://ruhendar.kiospanel.my.id')return err('Buka studio lewat HTTPS.',403)
+      const email=sessionUser.email
+      if(a.action==='create'){
+        revokeInvite(email)
+        const code=key(), project=current(email)
+        invites.set(email,{id:key().slice(0,16),project:project.id,name:project.name,digest:hash(code),until:Date.now()+600000,status:'waiting',email})
+        return json({url:'https://ruhendar.kiospanel.my.id/mcp/chatgpt/'+code,...inviteInfo(email)})
+      }
+      const link=inviteFor(email)
+      if(a.action==='status')return json(inviteInfo(email))
+      if(!link||a.id!==link.id)return err('ID kedaluwarsa.',409)
+      if(a.action==='deny'){revokeInvite(email);return json(null)}
+      if(a.action==='allow'&&link.status==='pending'){
+        link.status='approved';link.until=Date.now()+3600000;return json(inviteInfo(email))
+      }
+      return err('Belum ada permintaan.')
+    }
     if(path==='/projects'){
       const active=current(sessionUser.email)
       const projects=q('SELECT id,name,stamp,active,preview IS NOT NULL AS thumbnail FROM studio_projects WHERE email=? ORDER BY active DESC, stamp DESC').all(sessionUser.email)
@@ -672,6 +757,7 @@ Bun.serve({
     }
     if(path==='/project/open')return switchProject(sessionUser,a)
     if(path==='/project/save'){
+      if(Number.isSafeInteger(a.id)&&current(sessionUser.email).id===a.id && (cameraFor(a.id)?.serial||null)!==(a.camera||null))return err('Tunggu kamera terbaru.',409)
       if(!Number.isSafeInteger(a.id)||a.rev!==sessionUser.rev||typeof a.jpeg!=='string'||a.jpeg.length>350000||!a.jpeg.startsWith('/9j/')||!/^[A-Za-z0-9+/]+=*$/.test(a.jpeg))return err('Periksa gambar atau revisi proyek.',409)
       const result=q('UPDATE studio_projects SET preview=?,preview_rev=?,stamp=? WHERE email=? AND active=1 AND id=? AND ?=(SELECT rev FROM users WHERE email=?)').run(a.jpeg,a.rev,Date.now(),sessionUser.email,a.id,a.rev,sessionUser.email)
       return result.changes?json({ok:true}):err('Proyek berubah. Buka kembali proyek.',409)
@@ -684,6 +770,7 @@ Bun.serve({
     // Persistent token management: NEVER rotates unless action === 'new'!
     if (path === '/key') {
       const action = a.revoke ? 'revoke' : (a.action || 'ensure')
+      if(['new','revoke'].includes(action))revokeInvite(sessionUser.email)
       if (action === 'revoke') {
         q('UPDATE users SET api=NULL,api_plain=NULL WHERE email=?').run(sessionUser.email)
         q('UPDATE mcp_clients SET revoked=1 WHERE email=?').run(sessionUser.email)

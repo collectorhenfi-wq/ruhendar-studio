@@ -258,6 +258,26 @@ const profiles = {
 for(const [name,points] of Object.entries(profiles)) for(const sides of [8,48]) {
   add('Interior',name+(sides===8?' faset':''),()=>new T.LatheGeometry(points.map(([x,y])=>new T.Vector2(x,y)),sides).center())
 }
+// Decorative twisted columns, coil springs, shell fans and scalloped medallions.
+for(let n=3;n<=18;n++)for(const level of [1,2,3,4]){
+  add('Ornamen',`Pilar ulir ${n}-${level}`,()=>{
+    const g=new T.CylinderGeometry(.48,.48,1.6,n,48),p=g.attributes.position
+    for(let i=0;i<p.count;i++){
+      const a=p.getY(i)*level*.8,x=p.getX(i),z=p.getZ(i)
+      p.setXYZ(i,x*Math.cos(a)-z*Math.sin(a),p.getY(i),x*Math.sin(a)+z*Math.cos(a))
+    }
+    g.computeVertexNormals();return g
+  })
+  add('Pegas',`Spiral ${n}-${level}`,()=>{
+    const path=new T.CatmullRomCurve3(Array.from({length:16*n+1},(_,i)=>new T.Vector3(.46*Math.cos(i*Math.PI/8),i*.1/n-.8,.46*Math.sin(i*Math.PI/8))))
+    return new T.TubeGeometry(path,n*18,.015+level*.007,8,false)
+  })
+  add('Ornamen',`Medali ${n}-${level}`,()=>extrudePoly(Array.from({length:n*10},(_,i)=>{const a=i*Math.PI/(5*n),r=.66+.034*level*Math.cos(n*a);return [r*Math.cos(a),r*Math.sin(a)]}),.14,true).center())
+  add('Ornamen',`Kipas ${n}-${level}`,()=>{
+    const a=level*Math.PI*.375
+    return extrudePoly([[0,0],...Array.from({length:2*n+1},(_,i)=>{const t=(i/(2*n)-.5)*a,r=i%2?.93:.79;return [r*Math.sin(t),r*Math.cos(t)]})],.1).center()
+  })
+}
 export const finishes = ['Polos','Kayu','Bata','Marmer','Tenun','Kotak','Ubin','Bintik']
 const maps = new Map()
 export function finishMap(name) {

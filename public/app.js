@@ -51,7 +51,7 @@ try{
    $('#auth').hidden=true;$('#exit').hidden=false
    if(Number(new URLSearchParams(location.search).get('editor'))===state.project.id){
      $('#studio').hidden=false
-     const {start}=await import('/editor.js?v=32d');start(state,api,exit)
+     const {start}=await import('/editor.js?v=33j');start(state,api,exit)
    }else await library()
  }
 }catch(e){if($('#auth').hidden){document.body.append('Studio: '+e.message)}else $('#error').textContent=e.message}

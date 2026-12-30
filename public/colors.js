@@ -101,4 +101,7 @@ for (const [family, hue, baseSat] of FAMILIES) {
   }
 }
 
+for(const [family,sat,light] of [['Aurora',92,59],['Permata',86,38],['Kabut',58,84],['Senja',74,67],['Samudra',69,29],['Listrik',100,50]]){
+  for(let hue=0;hue<360;hue+=2)pushColor(family,`${family} ${hue}°`,hslToHex(hue,sat,light))
+}
 export const colorMap = new Map(colors.map(c => [c.name.toLowerCase(), c.hex]))

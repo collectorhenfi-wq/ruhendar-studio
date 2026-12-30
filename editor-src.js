@@ -94,7 +94,7 @@ const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '
 const fmtTime = ts => new Date(ts).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
 const prettyJson = str => { try { return JSON.stringify(JSON.parse(str), null, 2) } catch { return str || '-' } }
 
-export function start({ scene: initialScene, rev: initialRev, project }, api, exit) {
+export function start({ scene: initialScene, rev: initialRev, project, camera: initialCamera }, api, exit) {
   let scene = initialScene
   let rev = initialRev
   const root = document.querySelector('#studio')
@@ -347,6 +347,7 @@ export function start({ scene: initialScene, rev: initialRev, project }, api, ex
         draw()
         msg('Diperbarui dari MCP')
       }
+      if(st?.camera && st.rev===rev && !dirty && st.camera.serial!==cameraSerial)aimCamera(st.camera)
     } catch {}
   }, 4000)
 
@@ -388,7 +389,7 @@ export function start({ scene: initialScene, rev: initialRev, project }, api, ex
     $('#stats').textContent = `${scene.length} objek • ${verts.toLocaleString('id-ID')} verts • ${Math.round(tris).toLocaleString('id-ID')} tris`
   }
 
-  let captureTimer
+  let captureTimer, cameraSerial=null
   async function capture(manual=false){
     clearTimeout(captureTimer)
     await pending
@@ -402,7 +403,7 @@ export function start({ scene: initialScene, rev: initialRev, project }, api, ex
       const ctx=frame.getContext('2d');ctx.fillStyle=darkSky?'#171b29':'#a4c6f2';ctx.fillRect(0,0,frame.width,frame.height);ctx.drawImage(canvas,0,0,frame.width,frame.height)
       helper.visible=was
       const jpeg=frame.toDataURL('image/jpeg',.78).split(',')[1]
-      await api('project/save',{id:project.id,rev,jpeg})
+      await api('project/save',{id:project.id,rev,jpeg,camera:cameraSerial})
       if(manual)msg('Proyek dan pratinjau tersimpan')
       return true
     }catch(e){msg('Pratinjau: '+e.message);return false}finally{helper.visible=was}
@@ -410,6 +411,64 @@ export function start({ scene: initialScene, rev: initialRev, project }, api, ex
   function schedulePreview(){clearTimeout(captureTimer);captureTimer=setTimeout(()=>capture(),1200)}
   $('#saveProject').onclick=()=>{save();capture(true)}
   $('#allProjects').onclick=async()=>{await capture();if(!dirty&&!failed)location.assign('/')}
+  const effects=new T.Group()
+  world.add(effects)
+  const dot=document.createElement('canvas');dot.width=dot.height=64
+  const ctxDot=dot.getContext('2d'), glow=ctxDot.createRadialGradient(32,32,0,32,32,32)
+  glow.addColorStop(0,'white');glow.addColorStop(.38,'#ffffffef');glow.addColorStop(1,'#ffffff00')
+  ctxDot.fillStyle=glow;ctxDot.fillRect(0,0,64,64)
+  const sprite=new T.CanvasTexture(dot)
+  function resetEffects(){
+    for(const obj of effects.children){obj.geometry.dispose();obj.material.dispose()}
+    effects.clear()
+    scene.forEach((item,index)=>{
+      const f=item.fx;if(!f||item.visible===false)return
+      const g=new T.BufferGeometry();g.setAttribute('position',new T.BufferAttribute(new Float32Array(f.count*3),3))
+      const mat=new T.PointsMaterial({map:sprite,color:f.color,size:.11*f.size,transparent:true,opacity:.91,depthWrite:false,blending:['Api','Aura','Portal','Percikan'].includes(f.type)?T.AdditiveBlending:T.NormalBlending})
+      const cloud=new T.Points(g,mat);cloud.frustumCulled=false;cloud.userData={f,index};effects.add(cloud)
+    })
+    tickEffects(performance.now()*.001)
+  }
+  function tickEffects(time){
+    for(const cloud of effects.children){
+      const {f,index}=cloud.userData,mesh=group.children[index];if(!mesh)continue
+      cloud.position.copy(mesh.position);cloud.scale.setScalar(f.size)
+      const t=time*f.speed, pos=cloud.geometry.attributes.position
+      for(let i=0;i<f.count;i++){
+        const u=(i*.618034+t*.56)%1, a=i*2.39996+t, r=.35+.65*((i*.731)%1),x=Math.cos(a),z=Math.sin(a)
+        switch(f.type){
+          case 'Api':pos.setXYZ(i,r*x*(1-u)*.6,u*2,r*z*(1-u)*.6);break
+          case 'Portal':pos.setXYZ(i,x*(1+.15*r),z*(1+.15*r),.1*Math.sin(6*a+t));break
+          case 'Salju':pos.setXYZ(i,2*Math.cos(i*9)+x*.17,3-4*u,2*Math.sin(i*43));break
+          case 'Hujan':pos.setXYZ(i,Math.cos(i)*2-u,3-4*((3*u)%1),Math.sin(21*i)*2);break
+          case 'Percikan':pos.setXYZ(i,Math.cos(i)*u*r*2,u*(4*r-4*u),Math.sin(i)*u*r*2);break
+          case 'Aura':pos.setXYZ(i,x,2*u-1,z);break
+          case 'Bintang':pos.setXYZ(i,x*Math.sin(i)*r*2,Math.cos(i)*r*2,z*Math.sin(i)*r*2);break
+          default:pos.setXYZ(i,x*r*2,Math.sin(2*a+i)*.9+.5,Math.cos(i+t*.6)*r*2)
+        }
+      }
+      pos.needsUpdate=true
+    }
+  }
+  function aimCamera(c){
+    if(!c)return
+    cameraSerial=c.serial
+    camera.fov=c.fov;camera.updateProjectionMatrix()
+    if(gridOn!==c.grid)toggleGrid()
+    if(darkSky!==c.dark)toggleSky()
+    if(c.position){camera.position.fromArray(c.position);orbit.target.fromArray(c.target)}else{
+      const box=new T.Box3().setFromObject(group.children[c.index]||group)
+      for(const cloud of effects.children){
+        if(c.index!==undefined && cloud.userData.index!==c.index)continue
+        cloud.geometry.computeBoundingBox();box.expandByObject(cloud)
+      }
+      const ball=box.getBoundingSphere(new T.Sphere())
+      const axis={depan:[0,0,1],belakang:[0,0,-1],kanan:[1,0,0],kiri:[-1,0,0],atas:[0,1,.001],isometrik:[1,.85,1],rendah:[1,.08,1.3]}[c.angle]
+      const half=Math.atan(Math.tan(c.fov*Math.PI/360)*Math.min(1,camera.aspect))
+      orbit.target.copy(ball.center);camera.position.copy(ball.center).addScaledVector(new T.Vector3(...axis).normalize(),Math.max(.5,ball.radius)*c.padding/Math.sin(half))
+    }
+    orbit.update();schedulePreview();msg('Kamera MCP diterapkan')
+  }
   function draw() {
     schedulePreview()
     gizmo.detach()
@@ -423,6 +482,7 @@ export function start({ scene: initialScene, rev: initialRev, project }, api, ex
       applyShading(m, o)
       group.add(m)
     })
+    resetEffects()
     updateStats()
     select(scene.length ? Math.min(Math.max(0, selected), scene.length - 1) : -1)
     renderTimeline()
@@ -669,7 +729,7 @@ export function start({ scene: initialScene, rev: initialRev, project }, api, ex
         const ql = colorQuery.toLowerCase()
         const list = colors.filter(c => (colorGroup === 'Semua' || c.group === colorGroup) && (!ql || c.name.toLowerCase().includes(ql) || c.hex.includes(ql)))
         swGrid.replaceChildren()
-        list.slice(0, 240).forEach(c => {
+        list.forEach(c => {
           const b = document.createElement('button')
           b.className = 'swatch' + (c.hex === o.color.toLowerCase() ? ' active' : '')
           b.style.background = c.hex
@@ -1022,6 +1082,7 @@ export function start({ scene: initialScene, rev: initialRev, project }, api, ex
       mcpCache = d
       const tk = d.token || ''
       body.innerHTML = `
+        <button class="mcp-btn pairLaunch" data-chatgpt>ChatGPT MCP · Hubungkan dengan ID</button>
         <div class="shot-strip"><img id="shotNow" alt="Kanvas 3D"><div><strong>${esc(project.name)}</strong><p>Pratinjau kanvas untuk ruhendar_screenshot</p><button class="mcp-btn" id="takeShot">Perbarui screenshot</button></div></div>
         <div class="mcp-grid">
           <div class="mcp-card">
@@ -1173,6 +1234,7 @@ export function start({ scene: initialScene, rev: initialRev, project }, api, ex
   const TABS = [
     ['home', 'Home'],
     ['model', 'Model'],
+    ['vfx', 'VFX'],
     ['animate', 'Animate'],
     ['view', 'View'],
     ['mcp', 'MCP AI'],
@@ -1243,6 +1305,13 @@ export function start({ scene: initialScene, rev: initialRev, project }, api, ex
       addBtn('plus', 'Balok 2x2', () => addObjects(part('Balok 2x2x2', '#38bdf8', [0, 1, 0])), { color: '#34d399' })
       addBtn('plus', 'Bintang', () => addObjects(part('Bintang 5', '#f5b942', [0, 1, 0])), { color: '#34d399' })
       addBtn('plus', 'Roda Gigi', () => addObjects(part('Roda Gigi 12', '#a78bfa', [0, 1, 0])), { color: '#34d399' })
+    } else if(activeTab==='vfx'){
+      const presets={'Api':'#ff832a','Salju':'#ffffff','Portal':'#a385ff','Hujan':'#53aaff','Percikan':'#ffd563','Aura':'#38efc3','Bintang':'#ffe496','Kunang-kunang':'#d9f95c'}
+      for(const [type,color] of Object.entries(presets))addBtn('spark',type,()=>{
+        const o=scene[selected];if(!o||o.locked)return msg('Pilih objek yang tidak terkunci')
+        o.fx={type,color,speed:1,size:1,count:140};commit();renderRibbon()
+      },{color,active:scene[selected]?.fx?.type===type})
+      addBtn('trash','Hapus VFX',()=>{if(scene[selected]&&!scene[selected].locked){delete scene[selected].fx;commit();renderRibbon()}},{danger:true})
     } else if (activeTab === 'animate') {
       addBtn(animPlaying ? 'pause' : 'play', animPlaying ? 'Jeda' : 'Putar', togglePlay, { active: animPlaying, color: '#34d399' })
       addBtn('key', '+ Keyframe', () => addKeyframeAt(selected, animTime), { color: '#f5b942' })
@@ -1443,6 +1512,7 @@ export function start({ scene: initialScene, rev: initialRev, project }, api, ex
         tlTracks.querySelectorAll('.tl-playhead').forEach(p => { p.style.left = pct })
       }
     }
+    tickEffects(now*.001)
     fly(dt)
     orbit.update()
     if (view.clientWidth) renderer.render(world, camera)
@@ -1453,4 +1523,5 @@ export function start({ scene: initialScene, rev: initialRev, project }, api, ex
   renderLeftBar()
   if(localStorage.showGrid==='false')toggleGrid()
   draw()
+  if(initialCamera)requestAnimationFrame(()=>aimCamera(initialCamera))
 }
