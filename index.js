@@ -1,3 +1,4 @@
+import {presets,preset} from './public/fx.js'
 import {finishes} from './public/shapes.js'
 import { Database } from 'bun:sqlite'
 import { randomBytes, createHash } from 'node:crypto'
@@ -64,7 +65,7 @@ const animSchema = z.object({
 }).optional()
 
 const shapeNames = [...shapes.keys()]
-const particles=z.object({type:z.enum(['Api','Salju','Bintang','Portal','Hujan','Percikan','Aura','Kunang-kunang']),color:colorHex,speed:z.number().min(.1).max(5),size:z.number().min(.1).max(8),count:z.int().min(8).max(300)})
+const particles=z.object({type:z.enum(Object.keys(presets)),color:colorHex,speed:z.number().min(.1).max(5),size:z.number().min(.1).max(8),count:z.int().min(8).max(300)})
 const objectSchema = z.object({
   name: objName,
   kind: z.enum(shapeNames),
@@ -436,6 +437,32 @@ function buildMcpServer(u, link=null) {
   })
   tool('remove_vfx','Hapus efek pada objek.',{index:idx},({index})=>{if(!scene[index])return {error:'Indeks tidak ada.'};delete scene[index].fx;return {index}})
   tool('list_vfx','Pilihan efek partikel.',{},()=>({types:particles.shape.type.options}),true)
+  const fxType=particles.shape.type
+  const selection={indices:indices.refine(a=>new Set(a).size===a.length,'Indeks harus unik.')}
+  function applyTo(ids,fn){
+    if(ids.some(i=>!scene[i]||scene[i].locked))return {error:'Periksa indeks dan kunci objek di Workspace.'}
+    ids.forEach(i=>fn(scene[i],i));return {updated:ids}
+  }
+  tool('apply_vfx','Terapkan satu preset ke beberapa objek. Mengganti efek sebelumnya.',{...selection,type:fxType},a=>applyTo(a.indices,o=>o.fx=preset(a.type)))
+  tool('edit_vfx','Ubah sebagian pengaturan efek tanpa mereset nilai lain.',{index:idx,changes:particles.partial().refine(v=>Object.keys(v).length>0)},a=>{
+    if(!scene[a.index]?.fx)return {error:'Gunakan apply_vfx dahulu.'}
+    return applyTo([a.index],o=>Object.assign(o.fx,a.changes))
+  })
+  tool('copy_vfx','Salin efek objek sumber ke target yang dipilih.',{source:idx,...selection},a=>{
+    const f=scene[a.source]?.fx;if(!f)return {error:'Objek sumber belum punya efek.'}
+    return applyTo(a.indices,o=>o.fx={...f})
+  })
+  tool('inspect_vfx','Daftar efek terpasang dan pengaturannya, 50 per halaman.',{offset:z.int().min(0).default(0)},({offset})=>{
+    const rows=scene.flatMap((o,index)=>o.fx?[{index,name:o.name,...o.fx}]:[]);return {total:rows.length,items:rows.slice(offset,offset+50)}
+  },true)
+  tool('clear_vfx','Lepas efek dari pilihan tanpa menghapus objek.',selection,a=>applyTo(a.indices,o=>{delete o.fx}))
+  tool('move_selection','Geser pilihan bersama dengan delta XYZ relatif.',{...selection,delta:vec},a=>applyTo(a.indices,o=>o.p=o.p.map((x,k)=>x+a.delta[k])))
+  tool('arrange_circle','Susun pilihan melingkar di bidang XZ dengan pusat XYZ.',{...selection,center:vec,radius:z.number().positive().max(1000)},a=>applyTo(a.indices,(o,i)=>{
+    const angle=2*Math.PI*a.indices.indexOf(i)/a.indices.length,[x,y,z]=a.center;o.p=[x+a.radius*Math.cos(angle),y,z+a.radius*Math.sin(angle)]
+  }))
+  tool('list_shape_groups','Jumlah bentuk dan nama setiap kategori untuk search_shapes.',{},()=>{
+    const groups={};for(const {group} of shapes.values())groups[group]=(groups[group]||0)+1;return {total:shapes.size,groups}
+  },true)
   tool('project_info','Nama proyek aktif, revisi, jumlah objek dan pilihan tekstur.',{},()=>({...current(u.email),rev:u.rev,objects:scene.length,textures:finishes}),true)
   server.registerTool('ruhendar_screenshot',{description:'Gambar JPEG kanvas proyek aktif pada revisi terkini. Buka editor dan tunggu autosave atau tekan Save Project.',inputSchema:z.object({}),annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false,idempotentHint:true}},()=>{
     if(!authorized())return stale

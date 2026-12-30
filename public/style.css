@@ -606,3 +606,5 @@ dialog.rf-modal::backdrop { background: #05060ab8; backdrop-filter: blur(4px); }
 @media(orientation:landscape) and (max-width:950px){#library .shelf-actions{gap:5px}#library header button,#library header a{padding:0 8px;font-size:12px}#library .brand span{display:none}#library header{overflow-x:auto;white-space:nowrap}.rf-tabs{max-width:50vw}}
 
 .rf-mini-btn.accent,.prop-btn.active,.tl-btn.active,.cat-pill.active{color:#211807}.pairLink input{min-width:0;color:#fff}.pairActions{flex-wrap:wrap}
+
+#fxForm{max-width:530px;margin:auto;display:grid;gap:14px;padding:6px}#fxForm label{display:grid;grid-template-columns:95px 1fr 38px;align-items:center;gap:10px;color:#cdd9ed;font-size:14px}#fxForm input{width:100%;min-height:34px;accent-color:#ffd263}#fxForm select{height:38px;grid-column:2/-1}#fxForm output{color:#66e5c1;text-align:right;font-variant-numeric:tabular-nums}#fxForm button{justify-self:end}.rf-ribbon .rf-rib-btn{flex-shrink:0}.lib-card{content-visibility:auto;contain-intrinsic-size:auto 54px}

@@ -360,3 +360,25 @@ export function avatar() {
     ['Kaki Kanan', 0.41, 0.75, 0.77, 1.5, '#235946'],
   ].map(([name, x, y, w, h, c]) => part('Kubus', c, [x, y, 0], [w, h, name === 'Kepala' ? 1 : 0.75], name))
 }
+
+// Model gabungan, tetap satu mesh agar transform dan ekspor memakai jalur yang sama.
+import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
+function assembly(parts){
+  const out=mergeGeometries(parts.map(g=>g.index?g.toNonIndexed():g))
+  return out.center()
+}
+for(let n=3;n<=12;n++)for(let v=1;v<=10;v++){
+  const h=.55+v*.095, label=` ${n}-${v}`
+  const box=(w,y,d)=>new T.BoxGeometry(w,y,d)
+  const cyl=(a,b,y,s=16)=>new T.CylinderGeometry(a,b,y,s)
+  const row=fn=>Array.from({length:n},(_,i)=>fn(i,i/(n-1)))
+  const radial=fn=>row(i=>fn(i).rotateY(i*2*Math.PI/n))
+  add('Kota','Gedung teras'+label,()=>assembly(row((i,t)=>box(1-.45*t,h*.22,1-.45*t).rotateY(i*v*.025).translate(0,i*h*.22,0))))
+  add('Kota','Pagar taman'+label,()=>assembly([...row(i=>box(.105,h,.1).translate(i*.24,0,0)),...[-1,1].map(k=>box(n*.24,.08,.09).translate((n-1)*.12,k*h*.28,.06))]))
+  add('Kota','Jembatan lengkung'+label,()=>assembly(row((i,t)=>box(.32,.12,.9).rotateZ(Math.atan((1-2*t)*h*2/(n*.29))).translate(i*.29,2*t*(1-t)*h,0))))
+  add('Fantasi','Mahkota'+label,()=>assembly([hollowShape(.78,.66,48,.22).rotateX(Math.PI/2),...radial(()=>cyl(0,.19,h*.58,5).translate(0,h*.29,.71))]))
+  add('Fantasi','Kristal gugus'+label,()=>assembly([cyl(.03,.3,1.8,6),...radial(i=>cyl(.01,.18,h*(1+.15*(i%3)),5).rotateX(.38).translate(0,-.22,.44))]))
+  add('Mesin','Turbin rotor'+label,()=>assembly([cyl(.21,.21,.4),...radial(()=>box(.24,.06,.85).rotateZ(v*.115).translate(0,0,.58))]))
+  add('Taman','Pinus bertingkat'+label,()=>assembly([cyl(.1,.15,.6,8).translate(0,-.44,0),...row((i,t)=>cyl(0,.78-.48*t,h*.7,7).translate(0,i*h*.2,0))]))
+  add('Taman','Bunga teratai'+label,()=>assembly([cyl(.19,.24,.15),...radial(()=>new T.SphereGeometry(1,10,6).scale(.21,.07,.49).rotateX(-v*.09).translate(0,.12,.46))]))
+}

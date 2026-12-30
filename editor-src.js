@@ -1,3 +1,4 @@
+import {presets,preset} from './public/fx.js'
 import {finishes,finishMap} from './public/shapes.js'
 async function copyValue(value) {
   if (!value) return alert('Belum ada token aktif.')
@@ -424,7 +425,7 @@ export function start({ scene: initialScene, rev: initialRev, project, camera: i
     scene.forEach((item,index)=>{
       const f=item.fx;if(!f||item.visible===false)return
       const g=new T.BufferGeometry();g.setAttribute('position',new T.BufferAttribute(new Float32Array(f.count*3),3))
-      const mat=new T.PointsMaterial({map:sprite,color:f.color,size:.11*f.size,transparent:true,opacity:.91,depthWrite:false,blending:['Api','Aura','Portal','Percikan'].includes(f.type)?T.AdditiveBlending:T.NormalBlending})
+      const mat=new T.PointsMaterial({map:sprite,color:f.color,size:.11*f.size,transparent:true,opacity:.91,depthWrite:false,blending:['Api','Aura','Portal','Percikan','Petir','Galaksi','KembangApi','Meteor'].includes(f.type)?T.AdditiveBlending:T.NormalBlending})
       const cloud=new T.Points(g,mat);cloud.frustumCulled=false;cloud.userData={f,index};effects.add(cloud)
     })
     tickEffects(performance.now()*.001)
@@ -437,6 +438,32 @@ export function start({ scene: initialScene, rev: initialRev, project, camera: i
       for(let i=0;i<f.count;i++){
         const u=(i*.618034+t*.56)%1, a=i*2.39996+t, r=.35+.65*((i*.731)%1),x=Math.cos(a),z=Math.sin(a)
         switch(f.type){
+          case 'Tornado':pos.setXYZ(i,Math.cos(a+u*9)*u,3*u-1,Math.sin(a+u*9)*u);break
+          case 'Galaksi':{
+            const theta=t+(i%3)*2.0944+4*r+.16*x
+            pos.setXYZ(i,2*r*Math.cos(theta),.15*z,2*r*Math.sin(theta));break
+          }
+          case 'Petir':{
+            const q=i/f.count,phase=Math.floor(t*9)
+            pos.setXYZ(i,.28*Math.sin(15*q+phase)+.11*Math.sin(62*q+phase)+.04*x,3*q-1,.06*z);break
+          }
+          case 'Gelembung':pos.setXYZ(i,.8*Math.cos(i*5)+.18*x,2.8*u-.5,.8*Math.sin(i*5)+.18*z);break
+          case 'KembangApi':{
+            const q=t%1,k=2.2*q*r,b=i*3.71
+            pos.setXYZ(i,k*Math.cos(i)*Math.sin(b),1.5+k*Math.cos(b)-q*q,k*Math.sin(i)*Math.sin(b));break
+          }
+          case 'DNA':{
+            const q=i/f.count,b=q*12+t*2+(i%2)*Math.PI
+            pos.setXYZ(i,.63*Math.cos(b),q*3-1.5,.63*Math.sin(b));break
+          }
+          case 'Ombak':{
+            const w=Math.ceil(Math.sqrt(f.count)),px=3*((i%w)/w-.5),pz=3*(Math.floor(i/w)/w-.5)
+            pos.setXYZ(i,px,.35*Math.sin(4*px+3*t+pz),pz);break
+          }
+          case 'Meteor':{
+            const q=i/f.count,b=(t%1)*4-2-1.5*q
+            pos.setXYZ(i,b+.15*x*q,-b+.15*z*q,.23*q*Math.sin(i));break
+          }
           case 'Api':pos.setXYZ(i,r*x*(1-u)*.6,u*2,r*z*(1-u)*.6);break
           case 'Portal':pos.setXYZ(i,x*(1+.15*r),z*(1+.15*r),.1*Math.sin(6*a+t));break
           case 'Salju':pos.setXYZ(i,2*Math.cos(i*9)+x*.17,3-4*u,2*Math.sin(i*43));break
@@ -827,6 +854,7 @@ export function start({ scene: initialScene, rev: initialRev, project, camera: i
 
   function select(i) {
     selected = i
+    if(activeTab==='vfx')renderRibbon()
     if (i >= 0 && group.children[i] && toolMode !== 'select' && !scene[i]?.locked) {
       gizmo.attach(group.children[i])
     } else {
@@ -1009,7 +1037,7 @@ export function start({ scene: initialScene, rev: initialRev, project, camera: i
           else addObjects(part(kind, '#e53955', [0, 1, 0]))
         }
         gridEl.append(b)
-        if (++count >= 220) break
+        count++
       }
       if (!count) gridEl.innerHTML = '<div style="color:var(--muted);padding:16px">Tidak ada bentuk yang cocok.</div>'
     }
@@ -1306,12 +1334,27 @@ export function start({ scene: initialScene, rev: initialRev, project, camera: i
       addBtn('plus', 'Bintang', () => addObjects(part('Bintang 5', '#f5b942', [0, 1, 0])), { color: '#34d399' })
       addBtn('plus', 'Roda Gigi', () => addObjects(part('Roda Gigi 12', '#a78bfa', [0, 1, 0])), { color: '#34d399' })
     } else if(activeTab==='vfx'){
-      const presets={'Api':'#ff832a','Salju':'#ffffff','Portal':'#a385ff','Hujan':'#53aaff','Percikan':'#ffd563','Aura':'#38efc3','Bintang':'#ffe496','Kunang-kunang':'#d9f95c'}
+      addBtn('spark','Atur VFX',()=>{
+        const o=scene[selected];if(!o||o.locked)return msg('Pilih objek yang tidak terkunci')
+        const f=o.fx||preset('Api')
+        const body=openModal('Atur VFX · '+o.name,`<form id="fxForm">
+          <label>Efek<select name="type" class="prop-input">${Object.keys(presets).map(k=>`<option ${f.type===k?'selected':''}>${k}</option>`).join('')}</select></label>
+          <label>Warna<input type="color" name="color" value="${f.color}"></label>
+          ${[['speed','Kecepatan',.1,5,.1],['size','Ukuran',.1,8,.1],['count','Partikel',8,300,1]].map(([k,label,min,max,step])=>`<label>${label}<input name="${k}" type="range" min="${min}" max="${max}" step="${step}" value="${f[k]}"><output>${f[k]}</output></label>`).join('')}
+          <button class="mcp-btn primary">Terapkan efek</button></form>`)
+        const form=body.querySelector('form'),fields=form.elements
+        fields.type.onchange=()=>fields.color.value=presets[fields.type.value]
+        form.oninput=e=>{if(e.target.type==='range')e.target.nextElementSibling.value=e.target.value}
+        form.onsubmit=e=>{e.preventDefault();modal.close();if(!scene.includes(o)||o.locked)return msg('Pilih ulang objek')
+          o.fx={type:fields.type.value,color:fields.color.value,speed:+fields.speed.value,size:+fields.size.value,count:+fields.count.value};commit()}
+      },{color:'#ffd263'})
+      addBtn('trash','Hapus VFX',()=>{if(scene[selected]&&!scene[selected].locked){delete scene[selected].fx;commit()}},{danger:true})
+      sep()
       for(const [type,color] of Object.entries(presets))addBtn('spark',type,()=>{
         const o=scene[selected];if(!o||o.locked)return msg('Pilih objek yang tidak terkunci')
-        o.fx={type,color,speed:1,size:1,count:140};commit();renderRibbon()
+        o.fx=preset(type);commit()
       },{color,active:scene[selected]?.fx?.type===type})
-      addBtn('trash','Hapus VFX',()=>{if(scene[selected]&&!scene[selected].locked){delete scene[selected].fx;commit();renderRibbon()}},{danger:true})
+
     } else if (activeTab === 'animate') {
       addBtn(animPlaying ? 'pause' : 'play', animPlaying ? 'Jeda' : 'Putar', togglePlay, { active: animPlaying, color: '#34d399' })
       addBtn('key', '+ Keyframe', () => addKeyframeAt(selected, animTime), { color: '#f5b942' })
