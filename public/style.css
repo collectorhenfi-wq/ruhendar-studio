@@ -509,3 +509,84 @@ dialog.rf-modal::backdrop { background: #05060ab8; backdrop-filter: blur(4px); }
   #studio:not([hidden]) { display: none; }
   #rotate:not([hidden]) { height: 100dvh; display: grid; place-content: center; text-align: center; }
 }
+
+/* Studio: material shelf and phone landscape */
+.finish-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
+.finish-grid button{background:#202338;border:1px solid #393d55;border-radius:7px;padding:3px 3px 5px;font-size:11px;color:#f5f6ff}
+.finish-grid canvas{display:block;width:100%;border-radius:4px;margin-bottom:4px}
+.finish-grid button[aria-pressed=true]{border-color:#52dfc2;color:#52dfc2;box-shadow:inset 0 0 0 1px #52dfc2}
+.finish-grid button:hover{border-color:white}
+.rf-tool,.rf-rib-btn{flex-shrink:0}
+#studio.dock-hidden:not([hidden]){grid-template-columns:46px minmax(0,1fr) 0}
+.rf-top,.rf-tabs{min-width:0;overflow-x:auto;scrollbar-width:none;white-space:nowrap}
+.rf-top>*,.rf-tabs button{flex-shrink:0}
+.rf-top .rf-tabs{flex-shrink:1}
+.rf-right{min-width:0}
+.prop-tabs .prop-tab{padding-inline:3px;white-space:nowrap;font-size:11px}
+.hub-page .wrap{max-width:960px;color:#f5f6ff}
+.hub-page .top-hd{padding:4px 0 12px}
+.hub-page .gate{padding:clamp(18px,4vw,40px);gap:10px;overflow:hidden;background:#151722}
+.hub-page .connect-intro{margin:clamp(-40px,-4vw,-18px);margin-bottom:12px;padding:clamp(18px,4vw,40px);background:linear-gradient(90deg,#18182c 28%,#18182cd6 58%,#18182c36),url('/island.svg') right center/cover;border-bottom:1px solid #41435c}
+.hub-page .gate h1{font:700 clamp(27px,4vw,40px)/1.1 'Space Grotesk',sans-serif;margin:0 0 14px;letter-spacing:-.04em}
+.hub-page .gate p{color:#bec2d6;font-size:16px;max-width:54ch}
+.hub-page .connect-intro p{color:#f5f6ff;max-width:42ch;text-shadow:0 1px 3px #11121b}
+.hub-page label{font:700 21px 'Space Grotesk',sans-serif}
+.secure-url{display:flex;align-items:center;gap:12px;flex-wrap:wrap;width:fit-content;margin-top:22px;background:#11121bf5;padding:6px 6px 6px 16px;border:1px solid #60617a;border-radius:10px}
+.secure-url code{font-size:14px;overflow-wrap:anywhere;min-width:0;color:#52dfc2}
+.hub-page .mcp-btn{min-height:44px;font-size:14px}
+.hub-page .token-form{margin-top:8px}
+.hub-page .token-form input{min-width:0;font:16px 'DM Sans',sans-serif}
+.hub-page .msg:empty{display:none}
+@media(max-width:600px){
+ .hub-page .top-hd .brand{font-size:18px;gap:5px}.hub-page .brand svg{width:22px}
+ .hub-page .top-hd a{font-size:12px;padding-inline:8px}
+ .hub-page .connect-intro{background-position:65% center;background-image:linear-gradient(#11121be6,#171429a8),url('/island.svg')}
+ .secure-url{padding:10px;width:100%;gap:8px}.secure-url code{font-size:12px;letter-spacing:-.35px}
+ .secure-url button,.hub-page .token-form button{width:100%}.hub-page .token-form input{flex-basis:100%}
+}
+@media(orientation:landscape) and (max-height:540px){
+ #auth:not([hidden]){display:grid;grid-template-columns:40% 60%}
+ .art{height:100%;padding:18px}.caption,#intro{display:none}.login{padding:10px 6%}.login h1{font-size:23px;margin-bottom:6px}
+ .login nav button,.login .field,.login #go{height:44px}.login label{margin:5px 0 2px;font-size:12px}.login form .note{margin:5px 0;font-size:11px}
+ #studio:not([hidden]){grid-template-columns:44px minmax(0,1fr) 232px;grid-template-rows:38px 50px minmax(0,1fr) auto 20px}
+ .rf-logo,#btnMcpPill,.rf-foot .rf-keys{display:none}.rf-top{padding-inline:4px}.rf-tabs button{padding-inline:6px}
+ .rf-right{grid-template-rows:140px minmax(300px,75dvh);overflow-y:auto;scrollbar-width:thin}.rf-panel{min-width:0}
+ .rf-ribbon{padding-inline:4px}.rf-rib-btn{padding-inline:5px;min-width:48px}.rf-timeline{max-height:32dvh;overflow:auto}
+}
+
+#rotate{display:none}
+#library{min-height:100dvh;background:#11121b;color:#f5f6ff;font-size:16px}
+#library header,.shelf-heading,.shelf-actions{display:flex;align-items:center;gap:12px}
+#library header,.shelf-heading{justify-content:space-between}
+#library header{height:72px;background:#161824;border-bottom:1px solid #303348;padding-inline:5vw}
+#library button,#library a{border-radius:9px;min-height:44px;padding:0 17px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;background:#24273a;color:#f5f6ff}
+#library button:hover,#library a:hover{background:#343855;text-decoration:none}
+#library #newProject,#library #createNow,#library #settingsBox button{background:#df304f;color:white}
+.library-inner{width:min(1120px,90vw);margin:auto;padding:30px 0}
+.shelf-hero{padding:36px 4%;border-radius:18px;background:linear-gradient(90deg,#211c40 4%,#23193cd6 36%,transparent 78%),url('/island.svg') center 52%/cover}
+.shelf-hero h1{font:700 clamp(32px,4.4vw,58px)/1.08 'Space Grotesk',sans-serif;letter-spacing:-.045em}
+#lastProject{margin:10px 0 28px;color:#e3dff6;max-width:55%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.shelf-heading{margin:28px 0 16px}.shelf-heading h2,#library dialog h2{font:700 23px 'Space Grotesk',sans-serif}
+#library input:not([type=checkbox],[type=range]){background:#191b2a;border:1px solid #40435b;border-radius:8px;padding:10px 14px;min-height:44px}
+#library input{accent-color:#e53955}#library input[type=checkbox]{width:18px;height:18px}
+#projectTiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(236px,1fr));gap:18px}
+#library .project-tile{flex-direction:column;align-items:stretch;padding:0 0 14px;text-align:left;overflow:hidden;min-width:0;background:#202338;border:1px solid #36394e;border-radius:12px}
+#library .project-tile:hover{border-color:#52dfc2}.project-tile div{display:grid;place-items:center;aspect-ratio:1.85;background:repeating-linear-gradient(30deg,#373058 0px 1px,transparent 1px 22px),repeating-linear-gradient(-30deg,#373058 0px 1px,#272340 1px 22px);font:700 42px 'Space Grotesk';color:#ffbf80}
+.project-tile img{width:100%;height:100%;object-fit:cover;min-height:0}.project-tile strong,.project-tile small{margin:12px 14px 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.project-tile small{margin-top:5px;color:#c4c8db}.project-tile:first-child small{color:#52dfc2}
+#shelfError{color:#ff8b97}#shelfError:empty{display:none}
+#library dialog{color:inherit;margin:auto;background:#1b1e30;border:1px solid #444863;width:min(420px,90vw);max-height:92dvh;padding:24px;border-radius:16px}#library dialog::backdrop{background:#060718b8;backdrop-filter:blur(5px)}
+#library dialog label{display:flex;align-items:center;gap:10px;margin:18px 0;flex-wrap:wrap}#projectName{width:100%}#library dialog .shelf-actions{justify-content:flex-end}
+.rf-logo{max-width:140px;overflow:hidden;white-space:nowrap}.rf-logo svg{flex:none}
+.project-back,#saveProject{font-weight:600;font-size:12px;white-space:nowrap;min-height:30px;padding:0 8px;border-radius:6px;background:#202338}#saveProject{color:#52dfc2;background:#133033}
+#flight{position:absolute;left:18px;bottom:52px;display:flex;gap:10px;align-items:center;z-index:3;touch-action:none;user-select:none}
+#stick{width:96px;aspect-ratio:1;border-radius:50%;border:2px solid #ffffffa6;background:radial-gradient(circle,#27334955 40%,#17233988 41%);box-shadow:0 3px 10px #10182735;display:grid;place-items:center;touch-action:none;cursor:grab}
+#stick i{width:36%;aspect-ratio:1;border-radius:50%;background:#f7faff;border:3px solid #b7c9ea;box-shadow:0 3px 10px #11234566;pointer-events:none}
+#flight button{display:block;width:44px;height:44px;margin:4px 0;color:white;background:#142239bf;border:1px solid #ffffff8c;border-radius:50%;font-size:21px;touch-action:none}#flight button:active{background:#e53955}
+@media(max-width:1100px){.rf-logo,#btnMcpPill{display:none}.rf-top{padding-inline:3px}.vp-bar-tr{max-width:60%;overflow-x:auto}.vp-pill{flex-shrink:0}}
+@media(orientation:landscape) and (max-height:550px){
+ #library header{height:56px;padding:0 3vw}#library .brand{font-size:18px}#library .brand svg{width:24px}#library button,#library a{font-size:14px;padding-inline:11px}.library-inner{padding:12px 0;width:94vw}.shelf-hero{padding:14px 20px}.shelf-hero h1{font-size:28px}#lastProject{margin:4px 0 10px;font-size:13px}.shelf-heading{margin:10px 0}.shelf-heading h2{font-size:18px}#projectTiles{grid-template-columns:repeat(auto-fill,minmax(190px,1fr))}
+ #flight{left:10px;bottom:34px;gap:6px}#stick{width:76px}.rf-top-left .rf-icon-btn{display:none}.rf-tabs{overflow:auto}.vp-bar-tl{display:none}.vp-bar-tr{max-width:96%;overflow:auto}.vp-bar-tr .vp-pill{flex:none}.rf-top-right #btnExport{display:none}
+}
+@media(orientation:portrait){#auth:not([hidden]),#library:not([hidden]),#studio:not([hidden]){display:none!important}#rotate:not([hidden]){display:grid;background:linear-gradient(#11121b88,#11121b 65%),url('/island.svg') center top/auto 58% no-repeat;place-content:center;padding:8%}.rotate-box{margin-top:25vh}.rotate-box p{color:#cbd0df;font-size:16px}.rotate-box button{min-height:44px;background:#202338;padding:0 24px;border-radius:8px}}
+
+.shot-strip{display:flex;gap:18px;align-items:center;flex-wrap:wrap;padding:14px;background:#202338;border-radius:12px;margin-bottom:12px}.shot-strip img{width:min(320px,100%);max-height:210px;object-fit:contain;border-radius:8px}.shot-strip p{color:#c5c9df;margin:5px 0 10px}.shot-strip strong{overflow-wrap:anywhere}.shot-strip>div{min-width:0;flex:1 1 190px}

@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap">
-  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/style.css?v=32d">
   <style>
     body { min-height: 100svh; background: #0c0d12; padding: 24px 16px 48px; }
     .wrap { max-width: 1080px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
@@ -34,7 +34,7 @@
     .msg.err { color: var(--red); }
   </style>
 </head>
-<body>
+<body class="hub-page">
   <div class="wrap">
     <header class="top-hd">
       <div class="brand">
@@ -51,17 +51,21 @@
     </header>
 
     <section class="gate">
-      <h1>Konfirmasi Token MCP</h1>
-      <p>Masukkan Bearer Token MCP kamu lalu klik <strong>Konfirmasi</strong> untuk memverifikasi koneksi, melihat daftar AI yang terhubung (ChatGPT, Claude, Cursor, dll), serta memantau aktivitas kirim &amp; respon secara langsung.</p>
+      <div class="connect-intro"><h1>Hubungkan studio 3D</h1>
+      <p>Salin URL server ini ke pengaturan konektor AI. Gunakan klien yang mendukung token Bearer.</p>
+      <div class="secure-url"><code>https://ruhendar.kiospanel.my.id/mcp</code><button type="button" id="copyEndpoint" class="mcp-btn">Salin URL</button></div></div>
+      <label for="tokenInput">Token MCP</label>
+      <p>Ambil token dari menu MCP di studio. Konfirmasi di sini untuk melihat koneksi dan riwayat aktivitas.</p>
       <form id="verifyForm" class="token-form">
-        <input id="tokenInput" type="password" placeholder="Tempel 64 karakter token MCP di sini..." autocomplete="off" spellcheck="false" required>
+        <input id="tokenInput" type="password" placeholder="Tempel token 64 karakter" autocomplete="off" spellcheck="false" required>
         <button type="submit" class="mcp-btn primary">Konfirmasi Token</button>
-        <button type="button" id="copyEndpoint" class="mcp-btn">Salin Endpoint /mcp</button>
+
       </form>
       <div id="msg" class="msg"></div>
     </section>
 
     <section id="dash" hidden style="display:none;flex-direction:column;gap:14px">
+      <div class="shot-strip"><img id="hubShot" hidden alt="Screenshot proyek aktif"><div><strong id="shotTitle">Proyek aktif</strong><p id="shotHint">Simpan proyek dari editor untuk memperbarui screenshot.</p><button class="mcp-btn" id="fetchShot">Lihat screenshot</button></div></div>
       <div class="stat-strip">
         <div class="stat-box"><small>Akun Terverifikasi</small><strong id="stEmail" style="font-size:15px;word-break:break-all">-</strong></div>
         <div class="stat-box"><small>AI Terhubung</small><strong id="stOnline">0</strong></div>
@@ -123,6 +127,14 @@
       const dash = $('#dash')
       dash.hidden = false
       dash.style.display = 'flex'
+      $('#fetchShot').onclick=async()=>{
+        const r=await fetch('/mcp/preview',{headers:activeToken?{Authorization:'Bearer '+activeToken}:{}})
+        const shot=r.ok?await r.json():null
+        $('#hubShot').hidden=!shot?.preview
+        if(shot?.preview)$('#hubShot').src='data:image/jpeg;base64,'+shot.preview
+        $('#shotTitle').textContent=shot?.name||'Pratinjau belum tersedia'
+      }
+      if($('#stEmail').textContent!==data.email){$('#hubShot').hidden=true;$('#shotTitle').textContent='Proyek aktif'}
       $('#stEmail').textContent = data.email
       $('#stOnline').textContent = `${data.onlineCount} / ${data.clients.length}`
       $('#stTools').textContent = data.toolCount.toLocaleString('id-ID')
@@ -241,7 +253,7 @@ async function copyValue(value) {
   if (!copied) window.prompt('Salin secara manual:',value)
   return copied
 }
-    $('#copyEndpoint').onclick = () => copyValue(location.origin + '/mcp')
+    $('#copyEndpoint').onclick = async () => { if(await copyValue('https://ruhendar.kiospanel.my.id/mcp')) { $('#copyEndpoint').textContent='Tersalin'; setTimeout(()=>$('#copyEndpoint').textContent='Salin URL',1800) } }
     $('#btnCopyEp').onclick = () => copyValue($('#epUrl').value)
 
     async function loadFromSession() {

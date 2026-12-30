@@ -1,3 +1,4 @@
+import {finishes} from './public/shapes.js'
 import { Database } from 'bun:sqlite'
 import { randomBytes, createHash } from 'node:crypto'
 import { unlink } from 'node:fs/promises'
@@ -66,6 +67,7 @@ const shapeNames = [...shapes.keys()]
 const objectSchema = z.object({
   name: objName,
   kind: z.enum(shapeNames),
+  texture: z.enum(finishes).default('Polos'),
   color: colorHex,
   p: vec,
   r: vec,
@@ -137,19 +139,46 @@ function detectClient(clientInfo, ua, customHeader) {
   return clean || 'MCP Client'
 }
 
-function slug(s) {
-  return s.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '')
+// users.scene remains the working copy; a switch archives it atomically.
+db.run(`CREATE TABLE IF NOT EXISTS studio_projects(
+ id INTEGER PRIMARY KEY, email TEXT NOT NULL, name TEXT NOT NULL, active INTEGER NOT NULL,
+ scene TEXT NOT NULL, stamp INTEGER NOT NULL, preview TEXT, preview_rev INTEGER)`)
+db.run('CREATE UNIQUE INDEX IF NOT EXISTS one_active ON studio_projects(email) WHERE active=1')
+function current(email){
+ const existing=q('SELECT id,name FROM studio_projects WHERE email=? AND active=1').get(email)
+ if(existing)return existing
+ q("INSERT OR IGNORE INTO studio_projects(email,name,active,scene,stamp) VALUES(?,'Proyek pertama',1,'[]',?)").run(email,Date.now())
+ return q('SELECT id,name FROM studio_projects WHERE email=? AND active=1').get(email)
 }
-
-// Precompute shape tool list once
-const shapeTools = shapeNames.map(kind => ({ kind, toolId: 'add_' + slug(kind) }))
-const TOTAL_MCP_TOOLS = shapeTools.length + 21
-
+const switchProject=db.transaction((u,a)=>{
+ const old=current(u.email), now=Date.now()
+ const row=q('SELECT scene,rev FROM users WHERE email=?').get(u.email)
+ if(a.rev!==row.rev)return err('Proyek berubah. Muat ulang sebelum membuka proyek.',409)
+ let id=a.id
+ if(a.create===true){
+   const name=String(a.name||'').trim()
+   if(!name||name.length>60)return err('Isi nama proyek, maksimal 60 karakter.')
+   if(q('SELECT count(*) n FROM studio_projects WHERE email=?').get(u.email).n>=100)return err('Batas 100 proyek tercapai.')
+   id=q('INSERT INTO studio_projects(email,name,active,scene,stamp) VALUES(?,?,0,?,?)').run(u.email,name,JSON.stringify(a.dummy?avatar():[]),now).lastInsertRowid
+ }
+ if(!Number.isSafeInteger(id))return err('Pilih proyek.')
+ const next=q('SELECT id,name,scene FROM studio_projects WHERE email=? AND id=?').get(u.email,id)
+ if(!next)return err('Proyek tidak ditemukan.',404)
+ if(id!==old.id){
+   q('UPDATE studio_projects SET scene=?,active=0,preview_rev=CASE WHEN preview_rev=? THEN preview_rev ELSE NULL END WHERE id=?').run(row.scene,row.rev,old.id)
+   q('UPDATE studio_projects SET active=1,stamp=?,preview_rev=CASE WHEN preview_rev IS NOT NULL THEN ? ELSE NULL END WHERE id=?').run(now,row.rev+1,id)
+   q('UPDATE users SET scene=?,rev=rev+1 WHERE email=?').run(next.scene,u.email)
+ }
+ return json({id})
+})
+let TOTAL_MCP_TOOLS=0
 function buildMcpServer(u) {
   const server = new McpServer({ name: 'ruhendar-mcp-server', version: '2.0.0' })
   let scene = normalizeScene(JSON.parse(u.scene || '[]'))
 
+  let count=0
   function tool(id, description, fields, fn, read = false) {
+    count++
     server.registerTool(
       'ruhendar_' + id,
       {
@@ -203,7 +232,7 @@ function buildMcpServer(u) {
     for (const [k, d] of shapes) {
       if (gl && d.group.toLowerCase() !== gl) continue
       if (ql && !k.toLowerCase().includes(ql) && !d.group.toLowerCase().includes(ql)) continue
-      matches.push({ kind: k, group: d.group, tool: 'ruhendar_add_' + slug(k) })
+      matches.push({ kind: k, group: d.group, tool: 'ruhendar_add_object' })
       if (matches.length >= limit) break
     }
     return { total_shapes: shapes.size, count: matches.length, matches }
@@ -215,50 +244,28 @@ function buildMcpServer(u) {
     return { total_colors: colors.length, count: matches.length, matches }
   }, true)
 
-  tool('add_object', 'Tambah objek dengan nama bentuk bebas dari 1000+ bentuk yang tersedia.', {
-    kind: z.string().default('Kubus'),
-    name: objName.optional(),
-    color: z.string().default('#ff865e'),
-    position: vec.default([0, 1, 0]),
-    rotation: vec.default([0, 0, 0]),
-    scale: vec.default([1, 1, 1]),
-  }, a => {
-    const k = shapes.has(a.kind) ? a.kind : (shapeNames.find(n => n.toLowerCase().includes(a.kind.toLowerCase())) || 'Kubus')
-    const item = part(k, resolveColor(a.color), a.position, a.scale, a.name || k)
-    item.r = a.rotation
-    return { index: scene.push(item) - 1, object: item }
-  })
-
-  tool('batch_add', 'Tambah banyak objek sekaligus (maks 50 per panggilan).', {
-    items: z.array(z.object({
-      kind: z.string().default('Kubus'),
-      name: objName.optional(),
-      color: z.string().default('#ff865e'),
-      position: vec.default([0, 1, 0]),
-      rotation: vec.default([0, 0, 0]),
-      scale: vec.default([1, 1, 1]),
-    })).min(1).max(50),
-  }, ({ items }) => {
-    const start = scene.length
-    for (const a of items) {
-      const k = shapes.has(a.kind) ? a.kind : 'Kubus'
-      const item = part(k, resolveColor(a.color), a.position, a.scale, a.name || k)
-      item.r = a.rotation
-      scene.push(item)
+  const creation={kind:z.string().min(1).max(100).default('Kubus'),name:objName.optional(),color:z.string().default('#ff865e'),texture:z.enum(finishes).default('Polos'),position:vec.default([0,1,0]),rotation:vec.default([0,0,0]),scale:vec.default([1,1,1])}
+  tool('add_object','Satu bentuk dari search_shapes, Avatar, atau items berisi hingga 50 objek. Rotasi radian, Y ke atas.',{
+    ...creation,items:z.array(z.object(creation)).min(1).max(50).optional()
+  },a=>{
+    const start=scene.length, additions=[]
+    for(const spec of a.items||[a]){
+      if(spec.kind.toLowerCase()==='avatar'){
+        for(const o of avatar())additions.push({...o,p:o.p.map((x,i)=>x+spec.position[i])})
+        continue
+      }
+      const kind=shapeNames.find(n=>n.toLowerCase()===spec.kind.toLowerCase())
+      if(!kind)return {error:'Bentuk tidak dikenal. Gunakan search_shapes lalu salin kind.'}
+      additions.push({...part(kind,resolveColor(spec.color),spec.position,spec.scale,spec.name||kind),r:spec.rotation,texture:spec.texture})
     }
-    return { added: items.length, start_index: start, total: scene.length }
-  })
-
-  tool('add_avatar', 'Tambah karakter dummy 6 bagian ke scene.', { offset: vec.default([0, 0, 0]) }, ({ offset }) => {
-    const parts = avatar().map(o => ({ ...o, p: [o.p[0] + offset[0], o.p[1] + offset[1], o.p[2] + offset[2]] }))
-    const start = scene.length
-    scene.push(...parts)
-    return { start_index: start, count: parts.length, total: scene.length }
+    scene.push(...additions)
+    return {index:start,added:additions.length,total:scene.length}
   })
 
   tool('edit_object', 'Ubah properti objek berdasarkan index (name, kind, color, p, r, s, metal, rough, flat, wire, visible, opacity, emissive).', {
     index: idx,
-    ...objectSchema.partial().shape,
+    name:objName.optional(),kind:z.string().refine(k=>shapes.has(k)).optional(),color:colorHex.optional(),texture:z.enum(finishes).optional(),
+    p:vec.optional(),r:vec.optional(),s:vec.optional(),metal:unit.optional(),rough:unit.optional(),flat:z.boolean().optional(),wire:z.boolean().optional(),visible:z.boolean().optional(),locked:z.boolean().optional(),opacity:unit.optional(),emissive:colorHex.optional(),emissiveIntensity:z.number().min(0).max(5).optional(),anim:animSchema,
   }, ({ index, ...props }) => scene[index] ? { index, object: Object.assign(scene[index], props) } : { error: 'Index tidak ditemukan' })
 
   tool('rename_object', 'Ganti nama objek.', { index: idx, name: objName }, ({ index, name }) =>
@@ -312,7 +319,7 @@ function buildMcpServer(u) {
     return { index, anim: scene[index].anim }
   })
 
-  tool('add_keyframe', 'Tambah keyframe timeline animasi di detik t untuk objek.', {
+  tool('set_keyframe', 'Tambah keyframe timeline animasi di detik t untuk objek.', {
     index: idx,
     t: z.number().min(0).max(60),
     p: vec.optional(),
@@ -346,29 +353,38 @@ function buildMcpServer(u) {
     return { cleared: count }
   })
 
-  // 1,006 Shape-specific creation tools!
-  for (const { kind, toolId } of shapeTools) {
-    tool(
-      toolId,
-      `Buat objek ${kind} di scene. Sumbu Y ke atas.`,
-      {
-        name: objName.optional(),
-        color: z.string().default('#ff865e'),
-        position: vec.default([0, 1, 0]),
-        rotation: vec.default([0, 0, 0]),
-        scale: vec.default([1, 1, 1]),
-      },
-      a => {
-        const item = part(kind, resolveColor(a.color), a.position, a.scale, a.name || kind)
-        item.r = a.rotation
-        return { index: scene.push(item) - 1, kind, name: item.name }
-      }
-    )
-  }
-
+  tool('set_texture','Ganti tekstur objek.',{index:idx,texture:z.enum(finishes)},({index,texture})=>{
+    if(!scene[index])return {error:'Index tidak ditemukan'}
+    scene[index].texture=texture;return {index,texture}
+  })
+  const indices=z.array(idx).min(1).max(100)
+  tool('paint_selection','Warnai beberapa objek dan terapkan tekstur sekaligus.',{indices,color:colorHex,texture:z.enum(finishes).optional()},a=>{
+    if(a.indices.some(i=>!scene[i]))return {error:'Periksa indeks objek'}
+    for(const i of a.indices){scene[i].color=a.color;if(a.texture)scene[i].texture=a.texture}
+    return {indices:a.indices}
+  })
+  tool('align_objects','Sejajarkan pusat beberapa objek pada satu sumbu.',{indices,axis:z.enum(['x','y','z']),value:z.number()},a=>{
+    if(a.indices.some(i=>!scene[i]))return {error:'Periksa indeks objek'}
+    for(const i of a.indices)scene[i].p['xyz'.indexOf(a.axis)]=a.value
+    return {indices:a.indices}
+  })
+  tool('array_copy','Gandakan objek berjarak teratur.',{index:idx,step:vec,count:z.int().min(1).max(50)},a=>{
+    const o=scene[a.index];if(!o)return {error:'Periksa indeks objek'}
+    const start=scene.length
+    for(let n=1;n<=a.count;n++)scene.push({...structuredClone(o),p:o.p.map((v,i)=>v+n*a.step[i])})
+    return {start,count:a.count}
+  })
+  tool('project_info','Nama proyek aktif, revisi, jumlah objek dan pilihan tekstur.',{},()=>({...current(u.email),rev:u.rev,objects:scene.length,textures:finishes}),true)
+  server.registerTool('ruhendar_screenshot',{description:'Gambar JPEG kanvas proyek aktif pada revisi terkini. Buka editor dan tunggu autosave atau tekan Save Project.',inputSchema:z.object({}),annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false,idempotentHint:true}},()=>{
+    const snap=q('SELECT preview,name FROM studio_projects JOIN users USING(email) WHERE email=? AND active=1 AND preview_rev=users.rev').get(u.email)
+    if(!snap?.preview)return {isError:true,content:[{type:'text',text:'Belum ada pratinjau terbaru. Buka editor proyek dan tekan Save Project.'}]}
+    return {content:[{type:'text',text:snap.name},{type:'image',mimeType:'image/jpeg',data:snap.preview}]}
+  })
+  TOTAL_MCP_TOOLS=count+1
   return server
 }
 
+buildMcpServer({scene:'[]'})
 async function handleMcpRequest(req, u, ip) {
   const started = Date.now()
   const rawText = req.method === 'POST' ? await req.text() : ''
@@ -420,7 +436,7 @@ async function handleMcpRequest(req, u, ip) {
       String(method).slice(0, 80),
       String(toolName).slice(0, 80),
       rawText.slice(0, 4000),
-      resText.slice(0, 4000),
+      toolName==='ruhendar_screenshot' && status==='OK' ? 'JPEG kanvas proyek' : resText.slice(0, 4000),
       status,
       ms,
       now
@@ -441,7 +457,7 @@ function getMcpDashboardData(u, reqUrl, includeToken = true) {
     .map(c => ({ ...c, online: now - c.last_seen < 10 * 60 * 1000 }))
   const logs = q('SELECT id,client_name,client_id,method,tool,req_json,res_json,status,ms,created_at FROM mcp_logs WHERE email=? ORDER BY id DESC LIMIT 80')
     .all(u.email)
-  const origin = new URL(reqUrl).origin
+  const origin = 'https://ruhendar.kiospanel.my.id'
   return {
     ok: true,
     email: u.email,
@@ -543,14 +559,24 @@ Bun.serve({
     const sid = hash(h.get('cookie')?.match(/(?:^|; )sid=([0-9a-f]{64})/)?.[1] || '')
     const sessionUser = q('SELECT users.email,scene,rev,api,api_plain FROM users JOIN sessions USING(email) WHERE id=? AND exp>?').get(sid, Date.now())
 
+    if(path.startsWith('/preview/') && req.method==='GET' && sessionUser){
+      const id=Number(path.slice(9))
+      if(!Number.isSafeInteger(id))return err('ID tidak valid')
+      const row=q('SELECT preview FROM studio_projects WHERE email=? AND id=?').get(sessionUser.email,id)
+      return row?.preview ? new Response(Buffer.from(row.preview,'base64'),{headers:{'Content-Type':'image/jpeg','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}}):err('Tidak tersedia',404)
+    }
     if (path === '/scene' && req.method === 'GET') {
-      return json(sessionUser ? { scene: normalizeScene(JSON.parse(sessionUser.scene || '[]')), rev: sessionUser.rev, email: sessionUser.email } : null)
+      return json(sessionUser ? { project:current(sessionUser.email), scene: normalizeScene(JSON.parse(sessionUser.scene || '[]')), rev: sessionUser.rev, email: sessionUser.email } : null)
     }
 
-    if (path === '/mcp/status' && req.method === 'GET') {
+    if (['/mcp/status','/mcp/preview'].includes(path) && req.method === 'GET') {
       const bearer = h.get('authorization')?.match(/^Bearer ([a-f0-9]{64})$/i)?.[1]
       const u = !h.has('authorization') ? sessionUser : (bearer && q('SELECT email,scene,rev,api,api_plain FROM users WHERE api=?').get(hash(bearer)))
       if (!u) return err('Masuk atau konfirmasi token MCP terlebih dahulu.', 401)
+      if(path==='/mcp/preview'){
+        const snap=q('SELECT name,preview FROM studio_projects WHERE email=? AND active=1 AND preview_rev=?').get(u.email,u.rev)
+        return json(snap||null)
+      }
       return json(getMcpDashboardData(u, req.url, true))
     }
 
@@ -639,6 +665,17 @@ Bun.serve({
     }
 
     if (!sessionUser) return err('Masuk kembali.', 401)
+    if(path==='/projects'){
+      const active=current(sessionUser.email)
+      const projects=q('SELECT id,name,stamp,active,preview IS NOT NULL AS thumbnail FROM studio_projects WHERE email=? ORDER BY active DESC, stamp DESC').all(sessionUser.email)
+      return json({projects,rev:sessionUser.rev,active:active.id})
+    }
+    if(path==='/project/open')return switchProject(sessionUser,a)
+    if(path==='/project/save'){
+      if(!Number.isSafeInteger(a.id)||a.rev!==sessionUser.rev||typeof a.jpeg!=='string'||a.jpeg.length>350000||!a.jpeg.startsWith('/9j/')||!/^[A-Za-z0-9+/]+=*$/.test(a.jpeg))return err('Periksa gambar atau revisi proyek.',409)
+      const result=q('UPDATE studio_projects SET preview=?,preview_rev=?,stamp=? WHERE email=? AND active=1 AND id=? AND ?=(SELECT rev FROM users WHERE email=?)').run(a.jpeg,a.rev,Date.now(),sessionUser.email,a.id,a.rev,sessionUser.email)
+      return result.changes?json({ok:true}):err('Proyek berubah. Buka kembali proyek.',409)
+    }
     if (path === '/logout') {
       q('DELETE FROM sessions WHERE id=?').run(sid)
       return json({})
@@ -667,6 +704,7 @@ Bun.serve({
     if (path === '/blend') return blend(JSON.parse(sessionUser.scene || '[]'))
 
     if (path === '/scene') {
+      if(a.projectId && current(sessionUser.email).id!==a.projectId)return err('Proyek aktif berubah.',409)
       const normalized = normalizeScene(a.scene)
       const s = sceneSchema.safeParse(normalized)
       if (!s.success) return err('Periksa nilai objek (maksimal 500 objek).')

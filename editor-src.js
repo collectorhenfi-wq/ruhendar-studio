@@ -1,3 +1,4 @@
+import {finishes,finishMap} from './public/shapes.js'
 async function copyValue(value) {
   if (!value) return alert('Belum ada token aktif.')
   try { await navigator.clipboard.writeText(value); return true } catch {}
@@ -93,7 +94,7 @@ const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '
 const fmtTime = ts => new Date(ts).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
 const prettyJson = str => { try { return JSON.stringify(JSON.parse(str), null, 2) } catch { return str || '-' } }
 
-export function start({ scene: initialScene, rev: initialRev }, api, exit) {
+export function start({ scene: initialScene, rev: initialRev, project }, api, exit) {
   let scene = initialScene
   let rev = initialRev
   const root = document.querySelector('#studio')
@@ -101,9 +102,11 @@ export function start({ scene: initialScene, rev: initialRev }, api, exit) {
   root.innerHTML = `
     <header class="rf-top">
       <div class="rf-top-left">
+        <button class="project-back" id="allProjects" title="Kembali ke daftar proyek">‹ Proyek</button>
+        <button id="saveProject" title="Save Project (Ctrl+S)">Simpan proyek</button>
         <div class="rf-logo">
           <svg viewBox="0 0 40 44" width="20"><path fill="#ffbf80" d="M20 1 39 11 20 21 1 11Z"/><path fill="#e53955" d="M1 14 18 24V43L1 33Z"/><path fill="#b18aff" d="M22 24 39 14V24L31 29 39 34 22 43Z"/></svg>
-          Ruhendar
+          ${esc(project.name)}
         </div>
         <button class="rf-icon-btn" id="btnUndo" title="Urung (Ctrl+Z)">${svg('undo', 15)}</button>
         <button class="rf-icon-btn" id="btnRedo" title="Ulang (Ctrl+Y)">${svg('redo', 15)}</button>
@@ -142,6 +145,7 @@ export function start({ scene: initialScene, rev: initialRev }, api, exit) {
           <button class="vp-btn" data-cam="focus">Fokus</button>
         </div>
       </div>
+      <div id="flight"><div id="stick" role="group" aria-label="Joystick kamera"><i></i></div><div><button aria-label="Naik" data-lift="1">↑</button><button aria-label="Turun" data-lift="-1">↓</button></div></div>
       <div class="vp-bar-bl">
         <span class="vp-status" id="status" role="status">Tersimpan</span>
       </div>
@@ -170,7 +174,7 @@ export function start({ scene: initialScene, rev: initialRev }, api, exit) {
         </div>
         <div class="prop-tabs" id="propTabs">
           <button class="prop-tab active" data-ptab="object">Object</button>
-          <button class="prop-tab" data-ptab="material">Warna &amp; Mat</button>
+          <button class="prop-tab" data-ptab="material">Tekstur & warna</button>
           <button class="prop-tab" data-ptab="anim">Animasi</button>
         </div>
         <div class="prop-body" id="propBody"></div>
@@ -301,7 +305,7 @@ export function start({ scene: initialScene, rev: initialRev }, api, exit) {
     pending = pending.then(async () => {
       if (failed) return
       try {
-        rev = (await api('scene', { scene: JSON.parse(data), rev })).rev
+        rev = (await api('scene', { scene: JSON.parse(data), rev, projectId:project.id })).rev
         if (!--dirty) msg('Tersimpan')
       } catch (e) {
         failed = true
@@ -333,6 +337,7 @@ export function start({ scene: initialScene, rev: initialRev }, api, exit) {
     const v = rev
     try {
       const st = await api('scene')
+      if(st && st.project.id!==project.id){if(!dirty&&!drag)location.replace('/');return}
       if (st && st.rev > v && rev === v && !dirty && !drag) {
         scene = st.scene
         rev = st.rev
@@ -383,7 +388,30 @@ export function start({ scene: initialScene, rev: initialRev }, api, exit) {
     $('#stats').textContent = `${scene.length} objek • ${verts.toLocaleString('id-ID')} verts • ${Math.round(tris).toLocaleString('id-ID')} tris`
   }
 
+  let captureTimer
+  async function capture(manual=false){
+    clearTimeout(captureTimer)
+    await pending
+    if(failed||dirty||drag||!view.clientWidth){if(manual)msg('Periksa penyimpanan dan posisi layar.');return false}
+    const helper=gizmo.getHelper(), was=helper.visible
+    try{
+      helper.visible=false
+      renderer.render(world,camera)
+      const frame=document.createElement('canvas'), factor=Math.min(1,900/canvas.width,640/canvas.height)
+      frame.width=Math.max(1,Math.round(canvas.width*factor));frame.height=Math.max(1,Math.round(canvas.height*factor))
+      const ctx=frame.getContext('2d');ctx.fillStyle=darkSky?'#171b29':'#a4c6f2';ctx.fillRect(0,0,frame.width,frame.height);ctx.drawImage(canvas,0,0,frame.width,frame.height)
+      helper.visible=was
+      const jpeg=frame.toDataURL('image/jpeg',.78).split(',')[1]
+      await api('project/save',{id:project.id,rev,jpeg})
+      if(manual)msg('Proyek dan pratinjau tersimpan')
+      return true
+    }catch(e){msg('Pratinjau: '+e.message);return false}finally{helper.visible=was}
+  }
+  function schedulePreview(){clearTimeout(captureTimer);captureTimer=setTimeout(()=>capture(),1200)}
+  $('#saveProject').onclick=()=>{save();capture(true)}
+  $('#allProjects').onclick=async()=>{await capture();if(!dirty&&!failed)location.assign('/')}
   function draw() {
+    schedulePreview()
     gizmo.detach()
     for (const m of group.children) {
       m.geometry.dispose()
@@ -596,6 +624,8 @@ export function start({ scene: initialScene, rev: initialRev }, api, exit) {
       box.style.gap = '8px'
       const groups = ['Semua', ...new Set(colors.map(c => c.group))]
       box.innerHTML = `
+        <div class="prop-sec">Tekstur permukaan</div>
+        <div class="finish-grid"></div>
         <div class="prop-sec">Warna (${colors.length.toLocaleString('id-ID')} palet + bebas)</div>
         <div class="color-head">
           <input type="color" id="mColor" value="${esc(o.color)}">
@@ -614,6 +644,16 @@ export function start({ scene: initialScene, rev: initialRev }, api, exit) {
       `
       propBody.append(box)
 
+      for(const name of finishes){
+        const btn=document.createElement('button'),canvas=document.createElement('canvas')
+        canvas.width=96;canvas.height=56
+        const ctx=canvas.getContext('2d'), pattern=finishMap(name)
+        ctx.fillStyle=o.color;ctx.fillRect(0,0,96,56)
+        if(pattern){ctx.globalCompositeOperation='multiply';ctx.drawImage(pattern.image,0,0,96,96)}
+        btn.append(canvas,name);btn.setAttribute('aria-pressed',name===(o.texture||'Polos'))
+        btn.onclick=()=>{if(o.texture!==name){o.texture=name;commit()}}
+        box.querySelector('.finish-grid').append(btn)
+      }
       const mColor = box.querySelector('#mColor'), mHex = box.querySelector('#mHex')
       mColor.oninput = () => { mHex.value = mColor.value; m.material.color.set(mColor.value) }
       mColor.onchange = () => { o.color = mColor.value; commit() }
@@ -982,6 +1022,7 @@ export function start({ scene: initialScene, rev: initialRev }, api, exit) {
       mcpCache = d
       const tk = d.token || ''
       body.innerHTML = `
+        <div class="shot-strip"><img id="shotNow" alt="Kanvas 3D"><div><strong>${esc(project.name)}</strong><p>Pratinjau kanvas untuk ruhendar_screenshot</p><button class="mcp-btn" id="takeShot">Perbarui screenshot</button></div></div>
         <div class="mcp-grid">
           <div class="mcp-card">
             <h4>
@@ -1067,6 +1108,12 @@ export function start({ scene: initialScene, rev: initialRev }, api, exit) {
       `
 
       body.querySelector('#mcpToggleTk').onclick = () => { showToken = !showToken; loadAndRender() }
+      const showShot=async()=>{
+        const frame=await api('mcp/preview');const img=body.querySelector('#shotNow');if(!img)return
+        img.hidden=!frame?.preview;if(!img.hidden)img.src='data:image/jpeg;base64,'+frame.preview
+      }
+      body.querySelector('#takeShot').onclick=async()=>{if(await capture(true))await showShot()}
+      showShot()
       body.querySelector('#mcpCopyTk').onclick = async () => { if(await copyValue(tk)) msg('Token MCP disalin') }
       body.querySelector('#mcpCopyEp').onclick = async () => { if(await copyValue(d.endpoint)) msg('URL /mcp disalin') }
       body.querySelector('#mcpNewTk').onclick = async () => {
@@ -1182,6 +1229,12 @@ export function start({ scene: initialScene, rev: initialRev }, api, exit) {
       addBtn('dl', 'Export', openExportModal, { color: '#f5b942' })
     } else if (activeTab === 'model') {
       addBtn('cube', 'Ubah Bentuk', () => selected >= 0 && openShapeLibrary(k => { scene[selected].kind = k; commit() }, 'Ubah Bentuk Objek'), { color: '#a78bfa' })
+      const change=fn=>{const o=scene[selected];if(!o||o.locked)return msg('Pilih objek yang tidak terkunci.');fn(o);commit()}
+      addBtn('spark','Warna & tekstur',()=>{if(root.classList.contains('dock-hidden'))toggleDock();$('[data-ptab="material"]').click();$('.rf-right').scrollTop=9999})
+      addBtn('rotate','Putar 90°',()=>change(o=>o.r[1]+=Math.PI/2))
+      addBtn('move','Ke lantai',()=>change(o=>{const box=new T.Box3().setFromObject(group.children[selected]);if(!box.isEmpty())o.p[1]-=box.min.y}))
+      addBtn('scale','Skala awal',()=>change(o=>o.s=[1,1,1]))
+      addBtn('copy','Deret 3',()=>{const o=scene[selected];if(!o)return msg('Pilih objek dahulu');const step=new T.Box3().setFromObject(group.children[selected]).getSize(new T.Vector3()).x+.2;addObjects(...[1,2].map(i=>{const v=structuredClone(o);v.p[0]+=i*step;return v}))})
       addBtn('spark', 'Smooth', () => { if (scene[selected]) { scene[selected].flat = false; commit() } })
       addBtn('grid', 'Flat', () => { if (scene[selected]) { scene[selected].flat = true; commit() } })
       addBtn('copy', 'Duplikat', () => duplicateObject())
@@ -1328,6 +1381,7 @@ export function start({ scene: initialScene, rev: initialRev }, api, exit) {
   window.addEventListener('keydown', e => {
     if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName) || modal.open) return
     const k = e.key.toLowerCase()
+    if((e.ctrlKey||e.metaKey)&&k==='s'){e.preventDefault();$('#saveProject').click();return}
     if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); undo(history, future) }
     else if ((e.ctrlKey || e.metaKey) && k === 'y') { e.preventDefault(); undo(future, history) }
     else if ((e.ctrlKey || e.metaKey) && k === 'd') { e.preventDefault(); duplicateObject() }
@@ -1340,6 +1394,38 @@ export function start({ scene: initialScene, rev: initialRev }, api, exit) {
     else if (k === ' ') { e.preventDefault(); togglePlay() }
   })
 
+  const stick=$('#stick'),pad=stick.firstElementChild, held=new Set()
+  $('#flight').hidden=localStorage.showStick==='false'
+  const speed=Math.min(12,Math.max(1,Number(localStorage.flightSpeed)||5))
+  const velocity=new T.Vector3(),wish=new T.Vector3(),forward=new T.Vector3(),right=new T.Vector3()
+  let stickId=null,xStick=0,yStick=0,lift=0
+  function steer(e){
+    if(stickId!==e.pointerId)return
+    const box=stick.getBoundingClientRect(),dx=e.clientX-box.x-box.width/2,dy=e.clientY-box.y-box.height/2
+    const radius=box.width*.33, length=Math.max(radius,Math.hypot(dx,dy))
+    xStick=dx/length;yStick=-dy/length;pad.style.transform=`translate(${xStick*radius}px,${-yStick*radius}px)`
+  }
+  stick.onpointerdown=e=>{if(stickId!==null)return;stickId=e.pointerId;stick.setPointerCapture(stickId);steer(e)}
+  stick.onpointermove=steer
+  stick.onlostpointercapture=()=>{stickId=null;xStick=yStick=0;pad.style.transform=''}
+  for(const b of root.querySelectorAll('[data-lift]')){
+    b.onpointerdown=e=>{b.setPointerCapture(e.pointerId);lift=Number(b.dataset.lift)}
+    b.onlostpointercapture=()=>lift=0
+  }
+  window.addEventListener('keydown',e=>{
+    if(modal.open||e.target.matches('input,textarea,select')||!['ArrowRight','ArrowLeft','ArrowUp','ArrowDown','PageUp','PageDown'].includes(e.code))return
+    e.preventDefault();held.add(e.code)
+  })
+  window.addEventListener('keyup',e=>held.delete(e.code))
+  window.addEventListener('blur',()=>{held.clear();stick.onlostpointercapture();lift=0;velocity.setScalar(0)})
+  function fly(dt){
+    const x=xStick+held.has('ArrowRight')-held.has('ArrowLeft'),z=yStick+held.has('ArrowUp')-held.has('ArrowDown'),y=lift+held.has('PageUp')-held.has('PageDown')
+    if(!x&&!z&&!y&&velocity.lengthSq()<.00001)return
+    camera.getWorldDirection(forward);right.setFromMatrixColumn(camera.matrixWorld,0)
+    wish.copy(forward).multiplyScalar(z).addScaledVector(right,x);wish.y+=y
+    velocity.lerp(wish.clampLength(0,1),1-Math.exp(-dt*8))
+    if(!modal.open&&!drag){camera.position.addScaledVector(velocity,dt*speed);orbit.target.addScaledVector(velocity,dt*speed)}
+  }
   // Render Loop
   renderer.setAnimationLoop(now => {
     const dt = Math.min(0.1, (now - lastFrame) / 1000)
@@ -1357,6 +1443,7 @@ export function start({ scene: initialScene, rev: initialRev }, api, exit) {
         tlTracks.querySelectorAll('.tl-playhead').forEach(p => { p.style.left = pct })
       }
     }
+    fly(dt)
     orbit.update()
     if (view.clientWidth) renderer.render(world, camera)
   })
@@ -1364,5 +1451,6 @@ export function start({ scene: initialScene, rev: initialRev }, api, exit) {
   renderTabs()
   renderRibbon()
   renderLeftBar()
+  if(localStorage.showGrid==='false')toggleGrid()
   draw()
 }

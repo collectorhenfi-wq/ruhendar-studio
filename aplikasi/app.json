@@ -4,7 +4,7 @@
     "slug": "ruhendar",
     "scheme": "ruhendar",
     "version": "1.0.0",
-    "orientation": "default",
+    "orientation": "landscape",
     "userInterfaceStyle": "light",
     "icon": "./assets/icon.png",
     "plugins": [

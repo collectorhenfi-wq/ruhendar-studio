@@ -240,10 +240,55 @@ for (let r = 1; r <= 10; r++) {
   }
 }
 
+// Radius and height along each turned profile, from base to rim.
+const profiles = {
+  'Vas leher panjang': [[0,0],[.28,0],[.46,.32],[.41,.55],[.14,.82],[.14,1.2],[.2,1.23],[.1,1.23],[.1,.8],[0,.4]],
+  'Pot tanaman': [[0,0],[.33,0],[.47,.68],[.52,.68],[.52,.78],[.42,.78],[.31,.08],[0,.08]],
+  'Mangkuk': [[0,0],[.21,0],[.42,.13],[.52,.4],[.47,.4],[.38,.18],[.17,.06],[0,.06]],
+  'Cawan piala': [[0,0],[.34,0],[.34,.06],[.07,.13],[.07,.52],[.36,.69],[.44,1.1],[.38,1.1],[.29,.72],[0,.6]],
+  'Botol kaca': [[0,0],[.34,0],[.34,.76],[.14,.95],[.14,1.24],[.17,1.25],[.17,1.32],[.1,1.32],[.1,.91],[0,.76]],
+  'Guci': [[0,0],[.3,0],[.52,.35],[.5,.68],[.25,.89],[.31,.96],[.31,1],[.22,1],[.2,.86],[0,.62]],
+  'Bidak pion': [[0,0],[.36,0],[.36,.1],[.26,.17],[.12,.55],[.22,.59],[.14,.65],[.22,.8],[.15,.97],[0,1.02]],
+  'Meja bundar': [[0,0],[.5,0],[.5,.08],[.09,.15],[.09,.89],[.82,.89],[.82,1],[0,1]],
+  'Bangku bar': [[0,0],[.32,0],[.32,.07],[.06,.1],[.06,.82],[.36,.89],[.36,1],[.3,1.06],[0,1.06]],
+  'Kap lampu': [[.55,0],[.24,.65],[.19,.65],[.5,0],[.55,0]],
+  'Air mancur': [[0,0],[.55,0],[.55,.17],[.45,.17],[.45,.1],[.12,.1],[.12,.54],[.39,.69],[.39,.76],[.1,.64],[.07,1],[0,1]],
+  'Pilar klasik': [[0,0],[.4,0],[.4,.14],[.28,.22],[.23,.31],[.23,1.72],[.36,1.85],[.41,1.85],[.41,2],[0,2]]
+}
+for(const [name,points] of Object.entries(profiles)) for(const sides of [8,48]) {
+  add('Interior',name+(sides===8?' faset':''),()=>new T.LatheGeometry(points.map(([x,y])=>new T.Vector2(x,y)),sides).center())
+}
+export const finishes = ['Polos','Kayu','Bata','Marmer','Tenun','Kotak','Ubin','Bintik']
+const maps = new Map()
+export function finishMap(name) {
+  if(typeof document==='undefined'||!finishes.includes(name)||name==='Polos')return null
+  if(maps.has(name))return maps.get(name)
+  const c=document.createElement('canvas'); c.width=c.height=256
+  const ctx=c.getContext('2d'), image=ctx.createImageData(256,256)
+  const wave=t=>Math.sin(t*Math.PI/128)
+  for(let y=0;y<256;y++)for(let x=0;x<256;x++){
+    const n=Math.sin(x*23.43+y*52.76)*43758.5, grain=n-Math.floor(n)
+    let v=245
+    switch(name){
+      case 'Kayu': v=200+27*wave(16*y+45*wave(x)+15*wave(3*x+y))+15*grain+12*wave(48*y+100*wave(x));break
+      case 'Bata': v=y%32<3||(x+32*Math.floor(y/32))%64<3?116:224+30*grain;break
+      case 'Marmer': v=250-104*Math.pow(Math.abs(wave(2*x+y+52*wave(x+2*y)+7*wave(6*y+x))),14)-9*grain;break
+      case 'Tenun': v=183+58*wave(32*((x>>3 ^ y>>3)&1?x:y))+12*grain;break
+      case 'Kotak': v=((x>>5 ^ y>>5)&1)?124:255;break
+      case 'Ubin': v=Math.min(x%64,y%64)<3?92:248-.28*(y%64);break
+      case 'Bintik': v=Math.hypot(x%32-16,y%32-16)<8?116:250;break
+    }
+    image.data.set([v,v,v,255],(y*256+x)*4)
+  }
+  ctx.putImageData(image,0,0)
+  const map=new T.CanvasTexture(c);map.colorSpace=T.SRGBColorSpace;map.wrapS=map.wrapT=T.RepeatWrapping
+  maps.set(name,map);return map
+}
 export function mesh(o) {
   const def = shapes.get(o.kind) || shapes.get('Kubus')
   const mat = new T.MeshStandardMaterial({
     color: o.color || '#ff865e',
+    map: finishMap(o.texture),
     metalness: o.metal ?? 0.08,
     roughness: o.rough ?? 0.55,
     flatShading: !!o.flat,

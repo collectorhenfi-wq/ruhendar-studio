@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap">
-  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/style.css?v=32d">
 </head>
 <body>
   <main id="auth">
@@ -23,7 +23,7 @@
       </div>
       <div class="caption">
         <h2>Dari satu blok<br>jadi satu dunia.</h2>
-        <p>Editor 3D bergaya RuForma dengan 1.000+ bentuk, 1.100+ warna, animasi timeline, ekspor Blender &amp; Roblox, serta 1.027 tools MCP AI.</p>
+        <p>Pilih dari 1.030 bentuk, beri warna dan tekstur, lalu hidupkan dengan animasi. Lanjutkan di Blender atau kendalikan studio lewat MCP.</p>
       </div>
     </section>
 
@@ -58,9 +58,27 @@
     </section>
   </main>
 
+  <main id="library" hidden>
+    <header><div class="brand">
+        <svg viewBox="0 0 40 44" width="38" aria-hidden="true">
+          <path fill="#ffbf80" d="M20 1 39 11 20 21 1 11Z"/>
+          <path fill="#e53955" d="M1 14 18 24V43L1 33Z"/>
+          <path fill="#b18aff" d="M22 24 39 14V24L31 29 39 34 22 43Z"/>
+        </svg>
+        Ruhendar <span>Studio</span>
+      </div>
+      <div class="shelf-actions"><a href="/mcp-ui">MCP Hub</a><button id="prefs">Pengaturan</button><button id="signout">Keluar</button></div></header>
+    <div class="library-inner">
+      <section class="shelf-hero"><h1>Proyek saya</h1><p id="lastProject"></p><div class="shelf-actions"><button id="newProject">+ Proyek baru</button><button id="resume">Lanjutkan</button></div></section>
+      <div class="shelf-heading"><h2>Semua proyek</h2><input id="filterProjects" type="search" aria-label="Cari proyek" placeholder="Cari proyek…"></div>
+      <p id="shelfError" role="alert"></p><div id="projectTiles"></div>
+    </div>
+    <dialog id="createBox"><form id="createForm"><h2>Proyek baru</h2><label>Nama proyek<input required maxlength="60" id="projectName" placeholder="Misalnya, Rumah pohon" autofocus></label><label><input type="checkbox" id="withDummy"> Mulai dengan karakter dummy</label><div class="shelf-actions"><button type="button" data-close>Batal</button><button id="createNow">Buat proyek</button></div></form></dialog>
+    <dialog id="settingsBox"><h2>Pengaturan editor</h2><label><input type="checkbox" id="showStick"> Tampilkan joystick</label><label><input type="checkbox" id="showGrid"> Tampilkan grid saat dibuka</label><label>Kecepatan kamera<input id="flightSpeed" type="range" min="1" max="12"></label><button data-close>Selesai</button></dialog>
+  </main>
   <section id="studio" hidden></section>
 
-  <section id="rotate" hidden>
+  <section id="rotate">
     <div class="rotate-box">
       <svg viewBox="0 0 24 24" width="48" height="48" fill="none" stroke="#e53955" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
         <rect x="5" y="2" width="14" height="20" rx="2"/>
@@ -68,10 +86,10 @@
       </svg>
       <h2>Putar layar ke landscape</h2>
       <p>Ruhendar Studio dirancang untuk tampilan horizontal agar viewport 3D, Workspace, Properties, dan Timeline nyaman dipakai.</p>
-      <button id="exit" class="btn-ghost">Keluar akun</button>
+      <button id="exit" hidden class="btn-ghost">Keluar akun</button>
     </div>
   </section>
 
-  <script type="module" src="/app.js"></script>
+  <script type="module" src="/app.js?v=32d"></script>
 </body>
 </html>
