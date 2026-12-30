@@ -86,6 +86,40 @@ for (const [kind, parts] of Object.entries(PREFABS))
       ({ op: "add", shape, name: `${id} ${i + 1}`, position: [ox + x * k, oy + y * k, oz + z * k] as V, size: [w * k, d * k, h * k] as V, color })));
   });
 
+// Warna siap pakai
+const COLORS: Record<string, string> = { red: "#e53935", crimson: "#b0122b", orange: "#fb8c00", gold: "#ffc400", yellow: "#ffe03d", lime: "#a4d80a", green: "#2eaf4a", forest: "#1f6b35", teal: "#0f9d94", cyan: "#22d3ee", sky: "#63b8ff", blue: "#1e6fe8", navy: "#1b2a6b", indigo: "#4b48d6", purple: "#8e44ec", magenta: "#d6249f", pink: "#ff70a6", brown: "#7a4a28", tan: "#d2a679", white: "#ffffff", silver: "#c6ccd4", gray: "#7b828c", charcoal: "#2e3238", black: "#0c0c0e" };
+for (const [n, color] of Object.entries(COLORS))
+  def(`color_${n}`, `Color an object ${n}.`, { object: str }, ["object"], (a) => build({ op: "edit", object: a.object, color }));
+
+// Animasi keyframe siap pakai. Waktu dalam detik (0..1), dikalikan "duration".
+type Key = { time: number; move?: V; turn?: V; scale?: V; ease?: string };
+const k = (time: number, rest: Omit<Key, "time"> = {}): Key => ({ time, ...rest });
+const path = (...p: V[]): Key[] => p.map((move, i) => k(i / (p.length - 1), { move }));
+const turns = (...p: V[]): Key[] => p.map((turn, i) => k(i / (p.length - 1), { turn }));
+const sizes = (...p: V[]): Key[] => p.map((scale, i) => k(i / (p.length - 1), { scale }));
+const O: V = [0, 0, 0], I: V = [1, 1, 1];
+const ANIMS: Record<string, [Key[], boolean]> = {
+  jump: [path(O, [0, 0, 3], O), true], hop_forward: [path(O, [0, -1.5, 2], [0, -3, 0]), false],
+  float: [path(O, [0, 0, 0.6], O, [0, 0, -0.6], O), true], hover_side: [path(O, [1.5, 0, 0], O, [-1.5, 0, 0], O), true],
+  drive_forward: [path(O, [0, -12, 0]), false], drive_back: [path(O, [0, 12, 0]), false],
+  slide_left: [path(O, [-8, 0, 0]), false], slide_right: [path(O, [8, 0, 0]), false],
+  rise: [path([0, 0, -5], O), false], fall: [path([0, 0, 8], O), false], launch: [path(O, [0, 0, 25]), false],
+  patrol: [path(O, [6, 0, 0], [6, 6, 0], [0, 6, 0], O), true], zigzag: [path(O, [2, -2, 0], [-2, -4, 0], [2, -6, 0], [0, -8, 0]), false],
+  orbit_small: [path(O, [2, 2, 0], [0, 4, 0], [-2, 2, 0], O), true],
+  turn_around: [turns(O, [0, 0, 120], [0, 0, 240], [0, 0, 360]), true], flip: [turns(O, [120, 0, 0], [240, 0, 0], [360, 0, 0]), false],
+  roll: [turns(O, [0, 120, 0], [0, 240, 0], [0, 360, 0]), true], nod: [turns(O, [18, 0, 0], O), true],
+  shake_head: [turns(O, [0, 0, 25], O, [0, 0, -25], O), true], wobble: [turns(O, [0, 12, 0], O, [0, -12, 0], O), true],
+  door_open: [turns(O, [0, 0, 95]), false], door_close: [turns([0, 0, 95], O), false],
+  grow: [sizes([0.05, 0.05, 0.05], I), false], shrink: [sizes(I, [0.05, 0.05, 0.05]), false],
+  breathe: [sizes(I, [1.06, 1.06, 1.1], I), true], heartbeat: [sizes(I, [1.25, 1.25, 1.25], I, [1.18, 1.18, 1.18], I, I), true],
+  squash_stretch: [sizes(I, [1.3, 1.3, 0.65], [0.8, 0.8, 1.35], I), true], stretch_tall: [sizes(I, [0.8, 0.8, 1.7], I), false],
+};
+for (const [n, [keys, looped]] of Object.entries(ANIMS))
+  def(`anim_${n}`, `Give an object a "${n.replace(/_/g, " ")}" keyframe animation, replacing any it had.`, { object: str, duration: num }, ["object"], (a) => {
+    const d: number = a.duration > 0 ? Math.min(a.duration, 120) : 2;
+    return build({ op: "animate", object: a.object, looped, keys: keys.map((x) => ({ ...x, time: x.time * d })) });
+  });
+
 export const EXTRA = [...defs].map(([name, d]) => ({
   name,
   title: name.replace(/_/g, " "),

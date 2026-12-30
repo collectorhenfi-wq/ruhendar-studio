@@ -37,10 +37,11 @@ Ganti USERNAME dan EMAIL-KAMU. Saat `gh auth login` pilih GitHub.com > HTTPS > w
 3. Texturix untuk tekstur, Animate untuk animasi.
 4. Simpan proyek. Download untuk ekspor: GLB (detail) atau RBXM (Roblox Studio).
 
-## E. Server MCP sendiri (untuk 133 tools)
+## E. Server MCP sendiri (untuk 185 tools)
 Server bawaan milik pembuat asli dan hanya punya tool bawaan.
 1. cloudflare.com > My Profile > API Tokens > Create Token > "Edit Cloudflare Workers". Salin tokennya.
-2. Repo > Settings > Secrets and variables > Actions > New repository secret. Nama CLOUDFLARE_API_TOKEN.
+2. Di Cloudflare buka Workers & Pages: buat subdomain workers.dev (sekali saja) dan salin Account ID.
+   Lalu Repo > Settings > Secrets and variables > Actions > buat dua secret: CLOUDFLARE_API_TOKEN dan CLOUDFLARE_ACCOUNT_ID.
 3. Actions > Deploy server MCP > Run workflow.
 4. Buka log, salin alamat yang berakhiran workers.dev.
 5. Di app: AI > Server > isi alamat itu > Connect > Copy link.
@@ -51,12 +52,20 @@ Link itu rahasia. Kalau bocor, tekan New link.
 Contoh perintah: "Pakai prefab_house, prefab_tree, dan paint_brick untuk bikin desa, lalu view_corner."
 
 ## F. Kalau error
-- `rejected` saat push: repo di GitHub tidak kosong. Buat repo baru tanpa README.
-- `Author identity unknown`: isi user.name dan user.email, lalu ulangi commit.
-- Actions merah: klik langkah bertanda merah, kirim screenshot log-nya.
+Update repo yang sudah ada dengan zip baru:
+
+    unzip -o ~/storage/downloads/RuHendar-Studio-full.zip -d ~
+    cd ~/ruhendar-studio
+    git add -A && git commit -m "perbaikan" && git push
+
+- Push ditolak "workflow scope": `gh auth refresh -h github.com -s workflow`, lalu push lagi.
+- `rejected (fetch first)`: `git pull --rebase`, lalu push lagi.
+- Workflow tidak muncul di Actions: folder .github harus ada di akar repo, bukan di dalam folder lain.
+- Actions merah: buka hasil build, gulir ke bagian Summary "Error build" / "Error deploy", screenshot, kirim.
+- "workers.dev subdomain": buat dulu di Cloudflare > Workers & Pages.
+- "Authentication error": buat ulang token dengan template Edit Cloudflare Workers, cek Account ID.
 - "App not installed": ekspor proyek, hapus RuHendar lama, pasang lagi.
 - AI tidak konek: cek alamat server, biarkan app terbuka, tekan New link lalu tempel ulang.
-- Tool tambahan tidak muncul: pastikan pakai server sendiri, lalu sambungkan ulang connector di AI.
 
 ## G. Kalau APK dibagikan
 Source code tetap terbuka, lisensi tetap GPL v3, kredit pembuat asli jangan dihapus.
