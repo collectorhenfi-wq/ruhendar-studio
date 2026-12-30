@@ -1,0 +1,8 @@
+const $=s=>document.querySelector(s),tabs=document.querySelectorAll('nav button'),pw=$('#password');let signup=false
+async function api(path,data){let res=await fetch('/'+path,data?{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(data)}:{});if(!res.ok)throw Error((await res.json()).error);return path==='blend'?res.blob():res.json()}
+tabs.forEach((b,i)=>b.onclick=()=>{signup=!!i;tabs.forEach(t=>t.setAttribute('aria-pressed',t===b));$('h1').textContent=i?'Buat akun':'Selamat datang';$('#intro').textContent=i?'Simpan proyek pertamamu di Ruhendar Studio.':'Masuk untuk melanjutkan proyek 3D kamu.';$('#go').textContent=i?'Daftar dan buka studio':'Masuk ke studio';pw.autocomplete=i?'new-password':'current-password';$('#error').textContent=''})
+$('#eye').onclick=()=>{let show=pw.type==='password';pw.type=show?'text':'password';$('#eye').setAttribute('aria-pressed',show);$('#eye').ariaLabel=show?'Sembunyikan kata sandi':'Tampilkan kata sandi'}
+$('form').onsubmit=async e=>{e.preventDefault();$('#go').disabled=true;try{await api(signup?'register':'login',{email:$('#email').value,password:pw.value});location.reload()}catch(e){$('#error').textContent=e.message;$('#go').disabled=false}}
+async function exit(){await api('logout',{});location.reload()}
+$('#exit').onclick=exit
+try{let state=await api('scene');if(state){$('#auth').hidden=true;$('#rotate').hidden=$('#studio').hidden=false;let {start}=await import('/editor.js');start(state,api,exit)}}catch(e){$('#error').textContent=e.message;if($('#auth').hidden){$('#studio').textContent='Editor tidak bisa dibuka. Aktifkan WebGL 2 dan muat ulang. '+e.message;$('#studio').append($('#exit'))}}

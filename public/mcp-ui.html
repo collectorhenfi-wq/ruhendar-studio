@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Ruhendar Studio • Konfirmasi Token &amp; Aktivitas MCP</title>
+  <link rel="icon" href="data:,">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap">
+  <link rel="stylesheet" href="/style.css">
+  <style>
+    body { min-height: 100svh; background: #0c0d12; padding: 24px 16px 48px; }
+    .wrap { max-width: 1080px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+    .top-hd { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    .gate {
+      background: #151720; border: 1px solid #2b3042; border-radius: 14px;
+      padding: 20px; display: flex; flex-direction: column; gap: 12px;
+    }
+    .gate h1 { font-size: clamp(22px, 2.8vw, 30px); }
+    .gate p { margin: 0; color: var(--muted); max-width: 68ch; }
+    .token-form { display: flex; gap: 8px; flex-wrap: wrap; }
+    .token-form input {
+      flex: 1; min-width: 240px; height: 46px; padding: 0 14px; border-radius: 9px;
+      background: #0c0d12; border: 1px solid #3a4057; font: 13px var(--mono); color: #fff;
+    }
+    .token-form button { height: 46px; padding: 0 22px; border-radius: 9px; font-weight: 700; }
+    .stat-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+    .stat-box { background: #151720; border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }
+    .stat-box small { display: block; color: var(--muted); font-size: 11.5px; }
+    .stat-box strong { font: 700 22px 'Space Grotesk', sans-serif; color: #fff; }
+    .msg { font-size: 13px; min-height: 20px; }
+    .msg.ok { color: var(--green); }
+    .msg.err { color: var(--red); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="top-hd">
+      <div class="brand">
+        <svg viewBox="0 0 40 44" width="30" aria-hidden="true">
+          <path fill="#ffbf80" d="M20 1 39 11 20 21 1 11Z"/>
+          <path fill="#e53955" d="M1 14 18 24V43L1 33Z"/>
+          <path fill="#b18aff" d="M22 24 39 14V24L31 29 39 34 22 43Z"/>
+        </svg>
+        Ruhendar <span>MCP Hub</span>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center">
+        <a href="/" class="mcp-btn" style="display:inline-flex;align-items:center;text-decoration:none">Kembali ke Studio</a>
+      </div>
+    </header>
+
+    <section class="gate">
+      <h1>Konfirmasi Token MCP</h1>
+      <p>Masukkan Bearer Token MCP kamu lalu klik <strong>Konfirmasi</strong> untuk memverifikasi koneksi, melihat daftar AI yang terhubung (ChatGPT, Claude, Cursor, dll), serta memantau aktivitas kirim &amp; respon secara langsung.</p>
+      <form id="verifyForm" class="token-form">
+        <input id="tokenInput" type="password" placeholder="Tempel 64 karakter token MCP di sini..." autocomplete="off" spellcheck="false" required>
+        <button type="submit" class="mcp-btn primary">Konfirmasi Token</button>
+        <button type="button" id="copyEndpoint" class="mcp-btn">Salin Endpoint /mcp</button>
+      </form>
+      <div id="msg" class="msg"></div>
+    </section>
+
+    <section id="dash" hidden style="display:none;flex-direction:column;gap:14px">
+      <div class="stat-strip">
+        <div class="stat-box"><small>Akun Terverifikasi</small><strong id="stEmail" style="font-size:15px;word-break:break-all">-</strong></div>
+        <div class="stat-box"><small>AI Terhubung</small><strong id="stOnline">0</strong></div>
+        <div class="stat-box"><small>Total MCP Tools</small><strong id="stTools">0</strong></div>
+        <div class="stat-box"><small>Katalog Bentuk / Warna</small><strong id="stCatalog">0 / 0</strong></div>
+      </div>
+
+      <div class="mcp-grid">
+        <div class="mcp-card">
+          <h4>
+            <span>Daftar Klien Terhubung (List Connect)</span>
+            <span id="onlineBadge" class="mcp-badge">0 online</span>
+          </h4>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button type="button" id="btnTestGpt" class="mcp-btn green">Simulasi lokal</button>
+            <button type="button" id="btnRefresh" class="mcp-btn">Muat Ulang</button>
+          </div>
+          <div id="clientList" class="client-list"></div>
+        </div>
+
+        <div class="mcp-card">
+          <h4>
+            <span>Endpoint &amp; Konfigurasi AI</span>
+            <span class="mcp-badge idle">Streamable HTTP</span>
+          </h4>
+          <div class="mcp-token-row">
+            <input id="epUrl" readonly>
+            <button type="button" id="btnCopyEp" class="mcp-btn">Salin</button>
+          </div>
+          <pre id="cfgJson" style="margin:0;padding:10px;border-radius:7px;background:#151720;border:1px solid var(--border);font:11.5px/1.45 var(--mono);color:#cdd3e6;overflow:auto"></pre>
+        </div>
+      </div>
+
+      <div class="mcp-card">
+        <h4>
+          <span>Aktivitas MCP (Kirim &amp; Respon Live)</span>
+          <button type="button" id="btnClearLogs" class="mcp-btn danger">Bersihkan Log</button>
+        </h4>
+        <div id="logList" class="log-list" style="max-height:420px"></div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const $ = s => document.querySelector(s)
+    let activeToken = ''
+
+    function fmtTime(ts) {
+      return new Date(ts).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+    }
+    function pretty(str) {
+      try { return JSON.stringify(JSON.parse(str), null, 2) } catch { return str || '-' }
+    }
+    function esc(s) {
+      return String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
+    }
+
+    function render(data) {
+      const dash = $('#dash')
+      dash.hidden = false
+      dash.style.display = 'flex'
+      $('#stEmail').textContent = data.email
+      $('#stOnline').textContent = `${data.onlineCount} / ${data.clients.length}`
+      $('#stTools').textContent = data.toolCount.toLocaleString('id-ID')
+      $('#stCatalog').textContent = `${data.shapeCount} / ${data.colorCount}`
+      $('#onlineBadge').textContent = `${data.onlineCount} online`
+      $('#epUrl').value = data.endpoint
+      const tk = data.token || activeToken || '<TOKEN_KAMU>'
+      $('#cfgJson').textContent = JSON.stringify({
+        mcpServers: {
+          'ruhendar-studio': {
+            url: data.endpoint,
+            headers: { Authorization: `Bearer ${tk}` }
+          }
+        }
+      }, null, 2)
+
+      const cl = $('#clientList')
+      if (!data.clients.length) {
+        cl.innerHTML = '<div style="color:var(--muted);font-size:12.5px;padding:12px">Belum ada klien AI yang terhubung. Sambungkan ChatGPT, Claude, atau klik tombol Uji Kirim di atas.</div>'
+      } else {
+        cl.innerHTML = data.clients.map(c => `
+          <div class="client-row">
+            <div class="client-meta">
+              <strong>${esc(c.name)} <span class="mcp-badge ${c.online ? '' : 'idle'}">${c.online ? 'Online' : 'Idle'}</span></strong>
+              <small>${c.req_count} panggilan • Terakhir ${fmtTime(c.last_seen)} • IP ${esc(c.ip || '-')}</small>
+            </div>
+            <button type="button" class="mcp-btn danger" data-disc="${esc(c.id)}">Putuskan</button>
+          </div>
+        `).join('')
+        cl.querySelectorAll('[data-disc]').forEach(b => {
+          b.onclick = async () => {
+            const r = await fetch('/mcp/disconnect', {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ token: activeToken, client_id: b.dataset.disc })
+            })
+            if (r.ok) render(await r.json())
+          }
+        })
+      }
+
+      const ll = $('#logList')
+      if (!data.logs.length) {
+        ll.innerHTML = '<div style="color:var(--muted);font-size:12.5px;padding:12px">Belum ada aktivitas MCP tercatat.</div>'
+      } else {
+        ll.innerHTML = data.logs.map(l => `
+          <div class="log-item">
+            <div class="log-top">
+              <div>
+                <strong>${esc(l.client_name)}</strong>
+                <code>${esc(l.tool || l.method)}</code>
+              </div>
+              <div style="display:flex;align-items:center;gap:6px">
+                <span class="mcp-badge ${l.status === 'OK' ? '' : 'err'}">${esc(l.status)} • ${l.ms} ms</span>
+                <small style="color:var(--dim);font-family:var(--mono)">${fmtTime(l.created_at)}</small>
+              </div>
+            </div>
+            <div class="log-io">
+              <div><small>KIRIM (REQUEST)</small><pre>${esc(pretty(l.req_json))}</pre></div>
+              <div><small>RESPON (RESPONSE)</small><pre>${esc(pretty(l.res_json))}</pre></div>
+            </div>
+          </div>
+        `).join('')
+      }
+    }
+
+    async function verify(token) {
+      $('#msg').className = 'msg'
+      $('#msg').textContent = 'Memverifikasi token…'
+      const r = await fetch('/mcp/verify', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ token })
+      })
+      const d = await r.json()
+      if (!r.ok) {
+        $('#msg').className = 'msg err'
+        $('#msg').textContent = d.error || 'Token tidak valid'
+        return
+      }
+      activeToken = token.trim().replace(/^Bearer\s+/i, '')
+      $('#msg').className = 'msg ok'
+      $('#msg').textContent = 'Token terkonfirmasi! Koneksi MCP aktif dan siap dipantau.'
+      render(d)
+    }
+
+    $('#verifyForm').onsubmit = e => {
+      e.preventDefault()
+      verify($('#tokenInput').value)
+    }
+
+    async function runTest(client) {
+      const r = await fetch('/mcp/test', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ token: activeToken, client })
+      })
+      if (r.ok) render(await r.json())
+    }
+    $('#btnTestGpt').onclick = () => runTest('ChatGPT')
+    $('#btnRefresh').onclick = () => activeToken ? verify(activeToken) : loadFromSession()
+    $('#btnClearLogs').onclick = async () => {
+      const r = await fetch('/mcp/clear-logs', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ token: activeToken })
+      })
+      if (r.ok) render(await r.json())
+    }
+async function copyValue(value) {
+  if (!value) return alert('Belum ada token aktif.')
+  try { await navigator.clipboard.writeText(value); return true } catch {}
+  const field = document.createElement('textarea'); field.value = value
+  document.body.append(field); field.select(); let copied=false
+  try { copied=document.execCommand('copy') } finally { field.remove() }
+  if (!copied) window.prompt('Salin secara manual:',value)
+  return copied
+}
+    $('#copyEndpoint').onclick = () => copyValue(location.origin + '/mcp')
+    $('#btnCopyEp').onclick = () => copyValue($('#epUrl').value)
+
+    async function loadFromSession() {
+      if (!await fetch('/scene').then(r=>r.json())) return
+      const r = await fetch('/mcp/status')
+      if (r.ok) {
+        const d = await r.json()
+        if (d.token) {
+          activeToken = d.token
+          $('#tokenInput').value = d.token
+        }
+        render(d)
+      }
+    }
+    loadFromSession()
+    setInterval(() => {
+      if (document.hidden) return
+      if (activeToken) {
+        fetch('/mcp/verify', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ token: activeToken })
+        }).then(r => r.ok ? r.json() : null).then(d => d && render(d)).catch(() => {})
+      }
+    }, 4000)
+  </script>
+</body>
+</html>

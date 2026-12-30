@@ -1,0 +1,75 @@
+name: Keep only the verified release v1.0.34
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/retain-v1.0.34.yml']
+permissions:
+  contents: write
+jobs:
+  retain:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      KEEP: 'v1.0.34'
+      SOURCE: '908c3c571f14a396ea7e4ab995fb8e68f274a004'
+    steps:
+      - name: Confirm installer checksums and retire the listed releases and version tags
+        run: |
+          set -euo pipefail
+          api="repos/$GH_REPO"
+          check_release() {
+            gh api "$api/releases/latest" > current.json
+            jq -e --arg tag "$KEEP" --arg src "$SOURCE" '.id==503617509 and .tag_name==$tag and .target_commitish==$src and .draft==false and .prerelease==false' current.json
+            test "$(gh api "$api/commits/$KEEP" --jq .sha)" = "$SOURCE"
+            jq -S '[.assets[] | select(.state=="uploaded") | {name,digest}]|sort_by(.name)' current.json > actual.json
+            jq -S 'sort_by(.name)' expected.json > verified.json
+            cmp verified.json actual.json
+          }
+          cat > expected.json <<'JSON'
+          [{"name": "RuForma-Studio-Standalone.apk", "digest": "sha256:5ce68426ba39b8257ee652def124b66fe13f842fde3efa3d5135e2749a2e3616"}, {"name": "RuForma-Studio-Windows-x64.zip", "digest": "sha256:2205b359b295f8b8e989c7e8fccbf28959bba4db03a45f89a4cc6717665e5d93"}, {"name": "RuForma-Studio.apk", "digest": "sha256:7842a5eb7b10352bc351ccd8e398331132901238ce5e89a4800a059ff2a32c0c"}, {"name": "SHA256SUMS.txt", "digest": "sha256:043d096ad5a65b6eec648426fd06be5750a73c676a410d987309640f2c514502"}]
+          JSON
+          cat > old.txt <<'LIST'
+          v1.0.33 666bd38f1c641204a907b0b3c20f6de82b57b4c9 503358119
+          v1.0.32 63a12a4354b5cbfcfcb8c0d187f85c302ea7342d 502639073
+          v1.0.31 25fb2018df263a31542135b6e9951c212a2acadd 502331047
+          v1.0.30 1175895e46015c4494d5950f5fbca03c79b3dcda 501996958
+          v1.0.29 ccb880470b2ca1522fe03ccc0f9946217fac350e 501968448
+          v1.0.28 d3730a2850d0abe80a4a259b6c5a8cf7c3a9a001 501603812
+          v1.0.27 3d69eedbbf0c4bb4e99fd83028331104986b109b 0
+          v1.0.26 ca0a2f7c4642287c2d90c6c3371f1eac3af6b0ea 0
+          v1.0.25 450a5408eeb08dd77b35ab05fbcb69a181176353 0
+          v1.0.24 c96fc9e66a08984c597404588c237af42198d109 0
+          v1.0.23 943877d66e47a6beb281031abebeb471af08c3ac 0
+          v1.0.22 12d8b3d844589b972611dad0fd4faec392682390 0
+          v1.0.21 fefca61a2c592bc3d1824558b6aa5d883823aece 0
+          v1.0.20 640e5a559227e88cb5ed2069f19d0866adf6b96c 0
+          v1.0.19 affcc7552a21ea386134e83d6e5538042e94fc2e 0
+          v1.0.18 ca0bba2c08fa0e7724c6709e7a4efeebdef00000 0
+          v1.0.17 5a88b440c413b36d3db5f8918d86deae435ada72 0
+          v1.0.16 817d729f56754d425c233aa8761315e56ec75eba 0
+          v1.0.12 2b78c28441a65df1472e2a22ac7222c15ae3cac3 0
+          v1.0.9 64af83bd51f3011b8683bb4af04bc71be9a0f520 0
+          LIST
+          check_release
+          gh api "$api/tags?per_page=100" > tags.json
+          gh api "$api/releases?per_page=100" > releases.json
+          while read -r tag sha id; do
+            test "$tag" != "$KEEP"
+            jq -e --arg tag "$tag" --arg sha "$sha" 'all(.[] | select(.name==$tag); .commit.sha==$sha)' tags.json
+            jq -e --arg tag "$tag" --argjson id "$id" 'all(.[]|select(.tag_name==$tag or .id==$id); .tag_name==$tag and .id==$id and .draft==false)' releases.json
+          done < old.txt
+          while read -r tag sha id; do
+            if [[ "$id" != 0 ]] && jq -e --argjson id "$id" 'any(.id==$id)' releases.json >/dev/null; then
+              echo "Retiring release $tag"
+              gh api --method DELETE "$api/releases/$id"
+            fi
+            if jq -e --arg tag "$tag" 'any(.name==$tag)' tags.json >/dev/null; then
+              test "$(gh api "$api/commits/$tag" --jq .sha)" = "$sha"
+              gh api --method DELETE "$api/git/refs/tags/$tag"
+            fi
+          done < old.txt
+          check_release
+          gh api "$api/releases?per_page=100" | jq -e --arg tag "$KEEP" '[.[]|select(.draft==false)|.tag_name]==[$tag]'
+          gh api "$api/tags?per_page=100" | jq -e --arg tag "$KEEP" 'map(.name)==[$tag]'

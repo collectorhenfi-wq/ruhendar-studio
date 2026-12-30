@@ -1,0 +1,76 @@
+name: Publish RuForma Studio 1.0.34 from verified build 52707664740
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/ship-v1.0.34.yml']
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 28
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN_ID: '52707664740'
+      SOURCE: '908c3c571f14a396ea7e4ab995fb8e68f274a004'
+      TAG: 'v1.0.34'
+    steps:
+      - name: Match the source, check archives and verify published digests
+        run: |
+          set -euo pipefail
+          api="repos/$GH_REPO"
+          for attempt in {1..60}; do
+            gh api "$api/actions/runs/$RUN_ID" > run.json
+            jq -e --arg src "$SOURCE" '.head_sha==$src and .event=="push"' run.json >/dev/null
+            if jq -e '.status=="completed"' run.json >/dev/null; then break; fi
+            sleep 20
+          done
+          jq -e '.conclusion=="success"' run.json
+          gh api "$api/actions/runs/$RUN_ID/artifacts" > artifacts.json
+          fetch() {
+            local id sum
+            id=$(jq -er --arg name "$1" '[.artifacts[]|select(.name==$name and .expired==false)]|if length==1 then .[0].id else error("artifact unavailable") end' artifacts.json)
+            sum=$(jq -er --arg name "$1" '.artifacts[]|select(.name==$name)|.digest|split(":")[1]' artifacts.json)
+            gh api "$api/actions/artifacts/$id/zip" > "$2"
+            echo "$sum  $2" | sha256sum -c -
+            unzip -tq "$2"
+          }
+          cat > notes.md <<'NOTES'
+          <img src="https://raw.githubusercontent.com/imnotnathan99-dev/RuForma-Studio/908c3c571f14a396ea7e4ab995fb8e68f274a004/assets/logo.png" width="96" alt="RuForma Studio 1.0.34">
+
+          ### Model, rig and animate
+
+          The new black workspace uses bright blue selections and opens without the intro. GLB now carries skin weights, bones and timeline animation. RuForma imports the first animation clip. Choose GLB for rigged models.
+
+          **[Android · standalone APK](https://github.com/imnotnathan99-dev/RuForma-Studio/releases/download/v1.0.34/RuForma-Studio-Standalone.apk)** &nbsp; · &nbsp; **[Windows · x64 ZIP](https://github.com/imnotnathan99-dev/RuForma-Studio/releases/download/v1.0.34/RuForma-Studio-Windows-x64.zip)**
+
+          Both Android packages support 32-bit and 64-bit ARM. If you installed the original package, use the [original package update](https://github.com/imnotnathan99-dev/RuForma-Studio/releases/download/v1.0.34/RuForma-Studio.apk) to keep the same storage. The standalone app stores projects separately. Extract the Windows ZIP and open RuForma-Studio.exe.
+
+          ### Transfer a model
+
+          In Imno Studio, sign in to Roblox and open **MCP → RuForma → Create & copy Imno code**. In RuForma, choose **Imno → Paste Imno code → Send to Imno**. Review the mesh, bone and clip counts in Imno before inserting. Each code lasts 15 minutes and accepts one model up to 16 MiB. No connection password is required.
+          NOTES
+          mkdir dist
+          gh api "$api/releases/tags/$TAG" | jq -e --arg src "$SOURCE" '.id==503617509 and .target_commitish==$src and .draft==false'
+          gh release download "$TAG" --pattern '*.apk' --dir dist
+          echo '5ce68426ba39b8257ee652def124b66fe13f842fde3efa3d5135e2749a2e3616  dist/RuForma-Studio-Standalone.apk' | sha256sum -c -
+          echo '7842a5eb7b10352bc351ccd8e398331132901238ce5e89a4800a059ff2a32c0c  dist/RuForma-Studio.apk' | sha256sum -c -
+          win=RuForma-Studio-Windows-x64.zip
+          fetch RuForma-Windows "dist/$win"
+          unzip -Z1 "dist/$win" | grep -Fx 'RuForma-Studio.exe'
+          (cd dist && sha256sum *.apk *.zip > SHA256SUMS.txt)
+          for name in "$win" SHA256SUMS.txt; do
+            if ! gh api "$api/releases/tags/$TAG" | jq -e --arg n "$name" '.assets|any(.name==$n)' >/dev/null; then
+              gh release upload "$TAG" "dist/$name"
+            fi
+          done
+          gh release edit "$TAG" --notes-file notes.md
+          gh api "$api/releases/latest" > latest.json
+          jq -e --arg tag "$TAG" --arg sha "$SOURCE" '.tag_name==$tag and .target_commitish==$sha and .draft==false and .prerelease==false' latest.json
+          test "$(gh api "$api/commits/$TAG" --jq .sha)" = "$SOURCE"
+          for file in dist/*; do
+            digest="sha256:$(sha256sum "$file" | cut -d' ' -f1)"
+            jq -e --arg n "$(basename "$file")" --arg sum "$digest" '.assets|any(.name==$n and .state=="uploaded" and .digest==$sum)' latest.json
+          done
