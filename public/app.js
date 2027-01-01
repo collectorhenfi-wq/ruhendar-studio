@@ -52,7 +52,7 @@ try{
    $('#auth').hidden=true;$('#exit').hidden=false
    if(Number(new URLSearchParams(location.search).get('editor'))===state.project.id){
      $('#studio').hidden=false
-     const {start}=await import('/editor.js?v=44d');start(state,api,exit);if(location.hash==='#ai')$('#studioAI').click()
+     const {start}=await import('/editor.js?v=45a');start(state,api,exit);if(location.hash==='#ai')$('#studioAI').click()
    }else await library()
  }
 }catch(e){if($('#auth').hidden){document.body.append('Studio: '+e.message)}else $('#error').textContent=e.message}

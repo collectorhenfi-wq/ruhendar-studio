@@ -5,7 +5,7 @@
     "scheme": "ruhendar",
     "version": "1.0.0",
     "orientation": "landscape",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "dark",
     "icon": "./assets/hendar.png",
     "plugins": [
       [
@@ -16,6 +16,13 @@
           "resizeMode": "contain",
           "backgroundColor": "#000000"
         }
+      ],
+      [
+        "expo-navigation-bar",
+        {
+          "hidden": true,
+          "enforceContrast": false
+        }
       ]
     ],
     "android": {
@@ -25,7 +32,8 @@
       "adaptiveIcon": {
         "foregroundImage": "./assets/hendar-adaptive.png",
         "backgroundColor": "#000000"
-      }
+      },
+      "softwareKeyboardLayoutMode": "resize"
     },
     "ios": {
       "bundleIdentifier": "id.my.kiospanel.ruhendar.app",

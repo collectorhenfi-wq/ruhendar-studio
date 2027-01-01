@@ -1,7 +1,7 @@
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, BackHandler, Linking, Pressable, StyleSheet, Text, View } from "react-native";
-import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import { NavigationBar } from "expo-navigation-bar";
 import { WebView } from "react-native-webview";
 
 import config from "./config.json";
@@ -39,9 +39,9 @@ export default function App() {
   }, []);
 
   return (
-    <SafeAreaProvider>
-      <SafeAreaView style={styles.page} edges={["top", "left", "right"]}>
-        <StatusBar style={config.statusBar} />
+      <View style={styles.page}>
+        <StatusBar hidden />
+        <NavigationBar hidden />
         {failed ? (
           <View style={styles.center}>
             <Text style={styles.title}>Tidak bisa terhubung</Text>
@@ -66,7 +66,7 @@ export default function App() {
             startInLoadingState
             renderLoading={() => (
               <View style={styles.loading}>
-                <ActivityIndicator size="large" color="#2563eb" />
+                <ActivityIndicator size="large" color="#ffd263" />
               </View>
             )}
             geolocationEnabled
@@ -74,25 +74,26 @@ export default function App() {
             mediaPlaybackRequiresUserAction={false}
             allowsInlineMediaPlayback
             allowsBackForwardNavigationGestures
-            pullToRefreshEnabled
+            domStorageEnabled
+            setBuiltInZoomControls={false}
+            setDisplayZoomControls={false}
+            automaticallyAdjustContentInsets={false}
+            contentInsetAdjustmentBehavior="never"
             sharedCookiesEnabled
             setSupportMultipleWindows={false}
           />
         )}
-        <SafeAreaView edges={["bottom"]} style={styles.bottom} />
-      </SafeAreaView>
-    </SafeAreaProvider>
+      </View>
   );
 }
 
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: config.color },
-  web: { flex: 1, backgroundColor: "#ffffff" },
-  bottom: { backgroundColor: "#ffffff" },
-  loading: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, alignItems: "center", justifyContent: "center", backgroundColor: "#ffffff" },
-  center: { flex: 1, alignItems: "center", justifyContent: "center", padding: 32, backgroundColor: "#ffffff" },
-  title: { fontSize: 20, fontWeight: "700", color: "#0f172a", textAlign: "center" },
-  text: { marginTop: 8, fontSize: 15, color: "#475569", textAlign: "center" },
-  button: { marginTop: 24, borderRadius: 999, backgroundColor: "#2563eb", paddingHorizontal: 28, paddingVertical: 14 },
-  buttonText: { fontSize: 15, fontWeight: "600", color: "#ffffff" },
+  web: { flex: 1, backgroundColor: config.color },
+  loading: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, alignItems: "center", justifyContent: "center", backgroundColor: config.color },
+  center: { flex: 1, alignItems: "center", justifyContent: "center", padding: 32, backgroundColor: config.color },
+  title: { fontSize: 20, fontWeight: "700", color: "#f5f7fc", textAlign: "center" },
+  text: { marginTop: 8, fontSize: 15, color: "#b5bfd2", textAlign: "center" },
+  button: { marginTop: 24, borderRadius: 999, backgroundColor: "#ffd263", paddingHorizontal: 28, paddingVertical: 14 },
+  buttonText: { fontSize: 15, fontWeight: "600", color: "#101826" },
 });

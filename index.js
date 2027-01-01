@@ -852,6 +852,12 @@ Bun.serve({
     }
 
     if (!sessionUser) return err('Masuk kembali.', 401)
+    if(path==='/ai/local'){
+      if(origin!=='https://ruhendar.kiospanel.my.id')return err('Buka Studio melalui HTTPS.',403)
+      db.run('CREATE TABLE IF NOT EXISTS ai_local_keys(email TEXT PRIMARY KEY, secret TEXT NOT NULL)')
+      q('INSERT OR IGNORE INTO ai_local_keys(email,secret) VALUES(?,?)').run(sessionUser.email,key())
+      return json({secret:q('SELECT secret FROM ai_local_keys WHERE email=?').get(sessionUser.email).secret,project:current(sessionUser.email).id},200,{'Cache-Control':'no-store'})
+    }
     if(path==='/pair'){
       if(origin && origin!=='https://ruhendar.kiospanel.my.id')return err('Buka studio lewat HTTPS.',403)
       const email=sessionUser.email

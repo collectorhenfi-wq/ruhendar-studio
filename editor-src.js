@@ -1756,7 +1756,7 @@ export function start({ scene: initialScene, rev: initialRev, project, camera: i
   const rec = recorder({ canvas, scene: () => scene, selected: () => selected, msg, commit, openModal,
     play: () => { animTime = 0; if (!animPlaying) togglePlay() } })
   $('#btnRec').onclick = rec.menu
-  $('#studioAI').onclick = builder(()=>structuredClone(scene),async (items,before)=>{
+  $('#studioAI').onclick = builder(project.id,()=>structuredClone(scene),async (items,before)=>{
     await pending
     if(failed||dirty||drag||animPlaying||JSON.stringify(scene)!==JSON.stringify(before))throw Error('Hentikan animasi atau minta build baru jika proyek berubah.')
     const state=await api('scene')
