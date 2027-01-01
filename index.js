@@ -1,5 +1,8 @@
 import {presets,preset} from './public/fx.js'
 import {finishes} from './public/shapes.js'
+import { rigFields, registerRig } from './rig-tools.js'
+import * as meshOps from './public/mesh.js'
+import { assets, buildAsset } from './public/library.js'
 import { Database } from 'bun:sqlite'
 import { randomBytes, createHash } from 'node:crypto'
 import { unlink } from 'node:fs/promises'
@@ -45,6 +48,7 @@ const json = (x, status = 200, headers = {}) =>
   Response.json(x, { status, headers: { 'Cache-Control': 'no-store', ...headers } })
 const err = (error, status = 400) => json({ error }, status)
 
+const downloads = new Map(), activity = new Map(), timelines = new Map()
 const vec = z.array(z.number().min(-10000).max(10000)).length(3)
 const colorHex = z.string().regex(/^#[0-9a-f]{6}$/i)
 const unit = z.number().min(0).max(1)
@@ -65,7 +69,7 @@ const animSchema = z.object({
 }).optional()
 
 const shapeNames = [...shapes.keys()]
-const particles=z.object({type:z.enum(Object.keys(presets)),color:colorHex,speed:z.number().min(.1).max(5),size:z.number().min(.1).max(8),count:z.int().min(8).max(300)})
+const particles=z.object({type:z.enum(Object.keys(presets)),color:colorHex,speed:z.number().min(.1).max(5),size:z.number().min(.1).max(8),count:z.int().min(8).max(300),color2:colorHex.optional(),shape:z.enum(['titik','bola','cincin','kotak']).optional(),spread:z.number().min(0).max(1).optional(),power:z.number().min(0).max(10).optional(),gravity:z.number().min(-10).max(10).optional(),life:z.number().min(.2).max(6).optional(),turbulence:z.number().min(0).max(2).optional(),glow:z.boolean().optional(),start:z.number().min(0).max(30).optional(),duration:z.number().min(0).max(30).optional()})
 const objectSchema = z.object({
   name: objName,
   kind: z.enum(shapeNames),
@@ -85,8 +89,18 @@ const objectSchema = z.object({
   emissiveIntensity: z.number().min(0).max(5).default(0),
   fx:particles.optional(),
   anim: animSchema,
+  ...rigFields,
+  uv: z.object({ x: z.number().min(-1).max(1), y: z.number().min(-1).max(1), repeat: z.number().min(0.1).max(10), angle: z.number().min(-180).max(180) }).optional(),
+  audio: z.string().regex(/^data:audio\/[\w.+-]+;base64,[A-Za-z0-9+/=]+$/).max(900000).optional(),
+  at: z.number().min(0).max(30).optional(),
+  volume: z.number().min(0).max(2).optional(),
+  pitch: z.number().min(0.5).max(2).optional(),
+  loop: z.boolean().optional(),
+  geo: z.string().regex(/^[A-Za-z0-9+/=]+$/).max(400000).optional(),
+  map: z.string().regex(/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/).max(200000).optional(),
+  sound: z.enum(['pop','click','laser','thud','whoosh','boom']).optional(),
 })
-const sceneSchema = z.array(objectSchema).max(500)
+const sceneSchema = z.array(objectSchema).max(500).refine(a => a.reduce((n, o) => n + (o.map?.length || 0) + (o.geo?.length || 0) + (o.audio?.length || 0), 0) <= 1200000, 'Total tekstur, model, dan audio terlalu besar')
 
 function normalizeScene(raw) {
   if (!Array.isArray(raw)) return []
@@ -235,7 +249,7 @@ function buildMcpServer(u, link=null) {
       args => {
         if(!authorized())return stale
         let result = fn(args)
-        if (!read && !['set_camera','frame_camera'].includes(id) && !result.error) {
+        if (!read && !['set_camera','frame_camera','set_animation_duration','play_animation'].includes(id) && !result.error) {
           const parsed = sceneSchema.safeParse(scene)
           if (!parsed.success || !save(u, parsed.data, u.rev)) {
             result = { error: 'Gagal menyimpan scene. Periksa batas 500 objek atau muat ulang.' }
@@ -405,6 +419,9 @@ function buildMcpServer(u, link=null) {
     scene[index].texture=texture;return {index,texture}
   })
   const indices=z.array(idx).min(1).max(100)
+  // Proxy: scene diganti setelah tiap simpan, jadi alat rig harus selalu membaca yang terbaru.
+  const liveScene=new Proxy([],{get:(_,k)=>Reflect.get(scene,k),set:(_,k,v)=>Reflect.set(scene,k,v),has:(_,k)=>Reflect.has(scene,k)})
+  registerRig({tool,scene:liveScene,idx,selection:{indices},vec})
   tool('paint_selection','Warnai beberapa objek dan terapkan tekstur sekaligus.',{indices,color:colorHex,texture:z.enum(finishes).optional()},a=>{
     if(a.indices.some(i=>!scene[i]))return {error:'Periksa indeks objek'}
     for(const i of a.indices){scene[i].color=a.color;if(a.texture)scene[i].texture=a.texture}
@@ -443,6 +460,41 @@ function buildMcpServer(u, link=null) {
     if(ids.some(i=>!scene[i]||scene[i].locked))return {error:'Periksa indeks dan kunci objek di Workspace.'}
     ids.forEach(i=>fn(scene[i],i));return {updated:ids}
   }
+  tool('modify_mesh','Modifier pada bentuk apa pun (objek berubah jadi mesh yang bisa diedit).',{index:idx,modifier:z.enum(Object.keys(meshOps.modifiers))},({index,modifier})=>{
+    const o=scene[index]
+    if(!o||o.locked)return {error:'Periksa indeks dan kunci objek di Workspace.'}
+    try{
+      const next={...o};next.geo=meshOps.encode(meshOps.modifiers[modifier](meshOps.toEditable(next,mesh(o).geometry)))
+      scene[index]=next
+      return {updated:index,triangles:atob(next.geo).length/18}
+    }catch(e){return {error:e.message}}
+  })
+  tool('physics_drop','Buat keyframe jatuh dan memantul ke lantai (perkiraan dari tinggi skala objek).',selection,({indices})=>applyTo(indices,o=>{
+    o.anim={speed:1,amp:.5,axis:'y',...o.anim,type:'keyframes',easing:'linear',keys:meshOps.dropKeys(o,Math.abs(o.s[1])/2)}
+  }))
+  tool('audio_settings','Atur volume, pitch, dan loop audio yang sudah diunggah pada objek. remove menghapus audionya.',{index:idx,volume:z.number().min(0).max(2).optional(),pitch:z.number().min(.5).max(2).optional(),loop:z.boolean().optional(),remove:z.boolean().default(false)},({index,remove,...set})=>{
+    const o=scene[index]
+    if(!o?.audio||o.locked)return {error:'Objek tidak punya audio atau terkunci.'}
+    if(remove)delete o.audio
+    else for(const [k,v] of Object.entries(set))if(v!==undefined)o[k]=v
+    return {updated:index}
+  })
+  tool('add_asset','Tambahkan aset siap pakai (naga, robot, pohon, rumah) sebagai satu grup.',{asset:z.enum(Object.keys(assets)),x:z.number().min(-100).max(100).default(0)},({asset,x})=>{
+    const parts=buildAsset(asset,x)
+    if(scene.length+parts.length>500)return {error:'Melebihi 500 objek.'}
+    const first=scene.length
+    scene.push(...parts)
+    return {root:first,parts:parts.length}
+  })
+  const setTimeline = change => { const id = current(u.email).id; timelines.set(id, { ...timelines.get(id), ...change, serial: Date.now() }); return { ...timelines.get(id) } }
+  tool('set_animation_duration','Atur durasi animasi timeline (0,5 sampai 30 detik) dan loop di editor.',{seconds:z.number().min(.5).max(30),loop:z.boolean().optional()},({seconds,loop})=>setTimeline({duration:seconds,action:null,...(loop===undefined?{}:{loop})}))
+  tool('play_animation','Putar atau hentikan animasi di editor yang sedang terbuka.',{action:z.enum(['play','stop']).default('play'),from:z.number().min(0).max(30).default(0)},({action,from})=>setTimeline({action,from}))
+  tool('custom_vfx','Buat efek partikel kustom pada objek: bentuk pemancar, sebaran 0-1, tenaga, gravitasi, umur, turbulensi, warna awal dan akhir.',{
+    ...selection,color:colorHex.default('#ffb347'),color2:colorHex.default('#e53955'),shape:z.enum(['titik','bola','cincin','kotak']).default('titik'),
+    spread:z.number().min(0).max(1).default(.3),power:z.number().min(0).max(10).default(2),gravity:z.number().min(-10).max(10).default(1),
+    life:z.number().min(.2).max(6).default(1.6),turbulence:z.number().min(0).max(2).default(.1),count:z.int().min(8).max(300).default(140),
+    size:z.number().min(.1).max(8).default(1),speed:z.number().min(.1).max(5).default(1),glow:z.boolean().default(false),
+  },({indices,...f})=>applyTo(indices,o=>o.fx={type:'Kustom',...f}))
   tool('apply_vfx','Terapkan satu preset ke beberapa objek. Mengganti efek sebelumnya.',{...selection,type:fxType},a=>applyTo(a.indices,o=>o.fx=preset(a.type)))
   tool('edit_vfx','Ubah sebagian pengaturan efek tanpa mereset nilai lain.',{index:idx,changes:particles.partial().refine(v=>Object.keys(v).length>0)},a=>{
     if(!scene[a.index]?.fx)return {error:'Gunakan apply_vfx dahulu.'}
@@ -464,9 +516,15 @@ function buildMcpServer(u, link=null) {
     const groups={};for(const {group} of shapes.values())groups[group]=(groups[group]||0)+1;return {total:shapes.size,groups}
   },true)
   tool('project_info','Nama proyek aktif, revisi, jumlah objek dan pilihan tekstur.',{},()=>({...current(u.email),rev:u.rev,objects:scene.length,textures:finishes}),true)
-  server.registerTool('ruhendar_screenshot',{description:'Gambar JPEG kanvas proyek aktif pada revisi terkini. Buka editor dan tunggu autosave atau tekan Save Project.',inputSchema:z.object({}),annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false,idempotentHint:true}},()=>{
+  server.registerTool('ruhendar_screenshot',{description:'Gambar JPEG kanvas proyek aktif pada revisi terkini. Buka editor dan tunggu autosave atau tekan Save Project.',inputSchema:z.object({}),annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false,idempotentHint:true}},async()=>{
     if(!authorized())return stale
-    const snap=q('SELECT preview,name FROM studio_projects JOIN users USING(email) WHERE email=? AND active=1 AND preview_rev=users.rev').get(u.email)
+    // editor mengirim pratinjau tiap 1 detik, jadi tunggu yang terbaru dulu
+    let snap
+    for(let i=0;i<10;i++){
+      snap=q('SELECT preview,name FROM studio_projects JOIN users USING(email) WHERE email=? AND active=1 AND preview_rev=users.rev').get(u.email)
+      if(snap?.preview)break
+      await new Promise(done=>setTimeout(done,1000))
+    }
     if(!snap?.preview)return {isError:true,content:[{type:'text',text:'Belum ada pratinjau terbaru. Buka editor proyek dan tekan Save Project.'}]}
     return {content:[{type:'text',text:snap.name},{type:'image',mimeType:'image/jpeg',data:snap.preview}]}
   })
@@ -532,6 +590,7 @@ async function handleMcpRequest(req, u, ip, link=null) {
       ms,
       now
     )
+  if (method === 'tools/call') activity.set(u.email, [...(activity.get(u.email) || []), { t: now, who: clientName, tool: String(toolName).replace('ruhendar_', ''), ok: status === 'OK' }].slice(-6))
   // Keep latest 200 logs per user
   q('DELETE FROM mcp_logs WHERE email=? AND id NOT IN (SELECT id FROM mcp_logs WHERE email=? ORDER BY id DESC LIMIT 200)')
     .run(u.email, u.email)
@@ -616,6 +675,9 @@ const STATIC_FILES = new Map([
   ['/app.js', 'public/app.js'],
   ['/editor.js', 'public/editor.js'],
   ['/island.svg', 'public/island.svg'],
+  ['/hero.jpg', 'public/hero.jpg'],
+  ['/claude.svg', 'public/claude.svg'],
+  ['/chatgpt.svg', 'public/chatgpt.svg'],
 ])
 
 Bun.serve({
@@ -652,6 +714,29 @@ Bun.serve({
     const sid = hash(h.get('cookie')?.match(/(?:^|; )sid=([0-9a-f]{64})/)?.[1] || '')
     const sessionUser = q('SELECT users.email,scene,rev,api,api_plain FROM users JOIN sessions USING(email) WHERE id=? AND exp>?').get(sid, Date.now())
 
+    // Unduhan: berkas buatan browser dititip per potongan (10 menit), lalu disajikan sebagai lampiran.
+    if (path === '/unduh' && req.method === 'POST') {
+      if (!sessionUser) return err('Masuk kembali.', 401)
+      for (const [k, v] of downloads) if (v.exp < Date.now()) downloads.delete(k)
+      const chunk = new Uint8Array(await req.arrayBuffer())
+      let id = url.searchParams.get('id'), file = id && downloads.get(id)
+      if (!id) {
+        if (downloads.size >= 20) downloads.delete(downloads.keys().next().value)
+        id = crypto.randomUUID()
+        file = { owner: sessionUser.email, name: (url.searchParams.get('nama') || 'model.bin').replace(/[^\w.-]+/g, '_').slice(0, 80), parts: [], size: 0 }
+        downloads.set(id, file)
+      }
+      if (!file || file.owner !== sessionUser.email || (file.size += chunk.length) > 40_000_000) return err('Unduhan terlalu besar atau kedaluwarsa.')
+      file.parts.push(chunk)
+      file.exp = Date.now() + 600_000
+      return json({ id, url: `/unduh/${id}/${file.name}` })
+    }
+    if (path.startsWith('/unduh/') && req.method === 'GET') {
+      const file = downloads.get(path.split('/')[2])
+      if (!file || file.exp < Date.now()) return err('Tautan unduhan sudah kedaluwarsa.', 404)
+      return new Response(new Blob(file.parts), { headers: { 'content-type': 'application/octet-stream', 'content-disposition': `attachment; filename="${file.name}"`, 'cache-control': 'no-store' } })
+    }
+
     if(path.startsWith('/preview/') && req.method==='GET' && sessionUser){
       const id=Number(path.slice(9))
       if(!Number.isSafeInteger(id))return err('ID tidak valid')
@@ -660,6 +745,14 @@ Bun.serve({
     }
     if (path === '/scene' && req.method === 'GET') {
       return json(sessionUser ? { project:current(sessionUser.email), camera:cameraFor(current(sessionUser.email).id), scene: normalizeScene(JSON.parse(sessionUser.scene || '[]')), rev: sessionUser.rev, email: sessionUser.email } : null)
+    }
+
+    // Ringan, dipanggil editor tiap 1 detik; scene penuh hanya diambil kalau rev berubah.
+    if (path === '/live' && req.method === 'GET') {
+      if (!sessionUser) return json(null)
+      const project = current(sessionUser.email).id
+      return json({ project, rev: sessionUser.rev, camera: cameraFor(project), timeline: timelines.get(project) || null,
+        activity: (activity.get(sessionUser.email) || []).filter(a => Date.now() - a.t < 30000).map(a => ({ ...a, age: Date.now() - a.t })) })
     }
 
     if (['/mcp/status','/mcp/preview'].includes(path) && req.method === 'GET') {

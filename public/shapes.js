@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { parseOBJ } from './assets3d.js'
 
 export const shapes = new Map()
 function add(group, name, make) {
@@ -278,7 +279,82 @@ for(let n=3;n<=18;n++)for(const level of [1,2,3,4]){
     return extrudePoly([[0,0],...Array.from({length:2*n+1},(_,i)=>{const t=(i/(2*n)-.5)*a,r=i%2?.93:.79;return [r*Math.sin(t),r*Math.cos(t)]})],.1).center()
   })
 }
-export const finishes = ['Polos','Kayu','Bata','Marmer','Tenun','Kotak','Ubin','Bintik']
+// A single tinted mesh: the dragon faces +Z; dark membranes frame the ivory spurs.
+function dragon() {
+  const parts = [], bone = 0xffebbe, ink = 0x21172d, wing = 0xaa7798
+  function paint(g, tint = 0xffffff) {
+    const color = new T.Color(tint), data = new Float32Array(g.attributes.position.count * 3)
+    for (let i = 0; i < data.length; i += 3) color.toArray(data, i)
+    parts.push(g.setAttribute('color', new T.BufferAttribute(data, 3)))
+  }
+  function oval(p, radii, tint) {
+    paint(new T.SphereGeometry(1, 12, 8).scale(...radii).translate(...p), tint)
+  }
+  function limb(start, end, base, tip, tint) {
+    const a = new T.Vector3(...start), b = new T.Vector3(...end)
+    const direction = b.clone().sub(a), mid = a.lerp(b, .5)
+    const q = new T.Quaternion().setFromUnitVectors(new T.Vector3(0,1,0), direction.normalize())
+    paint(new T.CylinderGeometry(tip, base, mid.distanceTo(b)*2, 9).applyQuaternion(q).translate(mid.x, mid.y, mid.z), tint)
+  }
+  oval([0,.8,0], [.49,.5,.84])
+  oval([0,.72,.36], [.4,.43,.58], bone)
+  limb([0,.85,.5], [0,1.49,.86], .37,.24)
+  oval([0,1.54,1], [.36,.31,.41])
+  oval([0,1.47,1.35], [.28,.19,.32])
+  oval([0,1.36,1.36], [.27,.055,.3], ink)
+  oval([0,1.31,1.32], [.26,.09,.31], bone)
+  const tail = [[0,.8,-.45,.33],[.12,.57,-1,.23],[.46,.38,-1.42,.15],[.93,.45,-1.59,.095],[1.23,.74,-1.48,.055],[1.32,.98,-1.27,0]]
+  tail.slice(1).forEach((p,i) => {
+    const a = tail[i]
+    limb(a,p,a[3],p[3],i===4 ? bone : undefined)
+    oval(a,[a[3],a[3],a[3]])
+  })
+  for (const [y,z,h] of [[1.66,.77,.27],[1.43,.55,.29],[1.22,.31,.32],[1.25,0,.27],[1.19,-.31,.23],[1.06,-.57,.19]])
+    limb([0,y,z],[0,y+h,z-.17],.11,0,bone)
+  for (const s of [-1,1]) {
+    const p = (x,y,z) => [s*x,y,z]
+    limb(p(.19,1.72,.89),p(.32,1.95,.68),.115,.07,bone)
+    limb(p(.32,1.95,.68),p(.37,2.16,.39),.073,0,bone)
+    limb(p(.26,1.46,.99),p(.57,1.6,.7),.11,0)
+    oval(p(.273,1.606,1.2),[.083,.097,.085],ink)
+    oval(p(.31,1.63,1.25),[.037,.048,.033],bone)
+    oval(p(.12,1.55,1.606),[.04,.03,.028],ink)
+    limb(p(.2,1.68,1.3),p(.38,1.76,1.03),.043,.066)
+    limb(p(.205,1.41,1.46),p(.21,1.24,1.49),.04,0,bone)
+    for (const z of [-.5,.48]) {
+      const hip = p(.35,.75,z), knee = p(.53,.43,z-.13), foot = p(.53,.13,z+.04)
+      oval(hip,[.23,.31,.25]); limb(hip,knee,.21,.14); limb(knee,foot,.14,.1)
+      oval(p(.53,.11,z+.12),[.18,.11,.24])
+      for (const d of [-1,0,1]) limb(p(.53+d*.09,.1,z+.26),p(.53+d*.126,.04,z+.45-.04*Math.abs(d)),.058,0,bone)
+    }
+    // Raised wrist, radiating spars and a scalloped trailing edge.
+    const root = p(.31,1.03,.23), wrist = p(1.06,1.95,.09)
+    const edge = [root,p(.29,.96,-.54),p(.64,1.23,-.69),p(.96,.95,-1.01),p(1.22,1.37,-.8),p(1.65,1.13,-.94),p(1.78,1.59,-.62),p(2.19,1.52,-.56),p(2.04,1.92,-.25),p(2.21,2.22,-.09)]
+    limb(root,wrist,.118,.076); limb(wrist,p(1.02,2.18,.16),.065,0,bone)
+    const coords = [], uv = []
+    for (let i=1; i<edge.length; i++) {
+      if (i%2) limb(wrist,edge[i],i===9?.075:.045,.014)
+      for (const point of [wrist,edge[i-1],edge[i]]) {
+        coords.push(...point); uv.push(Math.abs(point[0])/2.3,(point[1]-.9)/1.4)
+      }
+    }
+    const membrane = new T.BufferGeometry()
+    membrane.setAttribute('position',new T.Float32BufferAttribute(coords,3))
+    membrane.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
+    membrane.computeVertexNormals(); paint(membrane,wing)
+  }
+  return assembly(parts).scale(.8,.8,.8)
+}
+add('Fantasi', 'Naga', dragon)
+add('Impor', 'Model OBJ', text => text == null ? new T.BoxGeometry() : parseOBJ(text))
+export const finishes = ['Polos','Kayu','Bata','Marmer','Tenun','Kotak','Ubin','Bintik','Sisik','Anyaman','Gelombang','Sisik Naga','Kulit','Batu','Kerikil','Pasir','Rumput','Air','Es','Karbon','Denim','Rajut','Garis','Zigzag','Sarang Lebah','Retak','Genteng','Karat','Logam Sikat','Zebra','Lava','Kamuflase','Pelangi','Galaksi','Macan']
+const COLORED = ['Lava','Kamuflase','Pelangi','Galaksi','Macan']
+const hash=(x,y)=>{const n=Math.sin(x*127.1+y*311.7)*43758.5453;return n-Math.floor(n)}
+function noise(x,y,s){const p=256/s,x0=Math.floor(x/s),y0=Math.floor(y/s),f=t=>t*t*(3-2*t),fx=f(x/s-x0),fy=f(y/s-y0),h=(i,j)=>hash(i%p,j%p)
+  const a=h(x0,y0)+(h(x0+1,y0)-h(x0,y0))*fx,b=h(x0,y0+1)+(h(x0+1,y0+1)-h(x0,y0+1))*fx;return a+(b-a)*fy}
+function cell(x,y,s){const p=256/s,cx=Math.floor(x/s),cy=Math.floor(y/s);let d1=9,d2=9
+  for(let j=-1;j<=1;j++)for(let i=-1;i<=1;i++){const wx=(cx+i+p)%p,wy=(cy+j+p)%p,d=Math.hypot(x/s-cx-i-hash(wx,wy),y/s-cy-j-hash(wy+7,wx+3));if(d<d1){d2=d1;d1=d}else if(d<d2)d2=d}
+  return[d1,d2]}
 const maps = new Map()
 export function finishMap(name) {
   if(typeof document==='undefined'||!finishes.includes(name)||name==='Polos')return null
@@ -297,8 +373,35 @@ export function finishMap(name) {
       case 'Kotak': v=((x>>5 ^ y>>5)&1)?124:255;break
       case 'Ubin': v=Math.min(x%64,y%64)<3?92:248-.28*(y%64);break
       case 'Bintik': v=Math.hypot(x%32-16,y%32-16)<8?116:250;break
+      case 'Sisik': {const sx=(x+(Math.floor(y/32)%2)*16)%32-16;v=250-110*Math.pow(Math.min(1,Math.hypot(sx/18,(y%32)/32)),4)-8*grain;break}
+      case 'Sisik Naga': {const sx=(x+(Math.floor(y/32)%2)*32)%64-32,d=Math.hypot(sx/34,(y%32)/34);v=d>.9?55:240-110*d-Math.abs(sx)*1.4+25*noise(x,y,8);break}
+      case 'Anyaman': v=140+100*Math.sin(((((x>>5)+(y>>5))&1?x:y)%32)/32*Math.PI);break
+      case 'Gelombang': v=185+65*Math.sin((y+14*wave(4*x))*Math.PI/16);break
+      case 'Kulit': v=165+65*cell(x,y,16)[0]+25*noise(x,y,8);break
+      case 'Batu': {const[a,b]=cell(x,y,64);v=b-a<.06?70:150+80*noise(x,y,16)+25*grain;break}
+      case 'Kerikil': v=250-150*Math.min(1,cell(x,y,32)[0]*1.2)-20*grain;break
+      case 'Pasir': v=185+45*noise(x,y,32)+40*grain;break
+      case 'Rumput': v=110+90*noise(x,y,8)+60*hash(x>>1,y>>3);break
+      case 'Air': {const a=cell(x+20*noise(x,y,32),y,64)[0];v=155+100*a*a;break}
+      case 'Es': {const[a,b]=cell(x,y,64);v=b-a<.04?255:195+45*noise(x,y,32);break}
+      case 'Karbon': v=60+7*((((x>>4)+(y>>4))&1?x:y)%16);break
+      case 'Denim': v=145+55*((x+y)%8<4)+45*grain;break
+      case 'Rajut': v=125+125*Math.abs(Math.sin((x%16)*Math.PI/16)*Math.sin((y+Math.abs(x%32-16))*Math.PI/16));break
+      case 'Garis': v=x%32<16?130:250;break
+      case 'Zigzag': v=(y+Math.abs(x%64-32))%32<16?135:250;break
+      case 'Sarang Lebah': {const hx=(x+(Math.floor(y/32)%2)*16)%32-16,hy=y%32-16;v=Math.max(Math.abs(hx),Math.abs(hx*.5)+Math.abs(hy)*.866)>14?90:235;break}
+      case 'Retak': {const[a,b]=cell(x+10*noise(x,y,16),y+10*noise(y,x,16),64);v=b-a<.05?50:235-15*grain;break}
+      case 'Genteng': {const tx=(x+(Math.floor(y/32)%2)*16)%32-16;v=y%32>23+7*Math.cos(tx*Math.PI/32)?75:160+3*(y%32);break}
+      case 'Karat': v=70+110*noise(x,y,64)+60*noise(x,y,16)+30*grain;break
+      case 'Logam Sikat': v=180+55*hash(0,y)+20*hash(x>>4,y);break
+      case 'Zebra': v=Math.sin((x+40*noise(x,y,64))*Math.PI/16)>0?35:245;break
+      case 'Lava': {const[a,b]=cell(x,y,64),k=Math.max(0,1-(b-a)*3.5);v=[50+205*k,10+170*k*k*(.4+noise(x,y,16)),8];break}
+      case 'Kamuflase': {const n=noise(x,y,64)+.4*noise(x,y,16);v=n<.55?[46,60,34]:n<.75?[88,110,54]:n<.95?[150,135,90]:[40,34,28];break}
+      case 'Pelangi': v=[0,1,2].map(k=>128+127*Math.cos((x/256-k/3)*2*Math.PI));break
+      case 'Galaksi': {const n=noise(x,y,64)*noise(x,y,32),s=grain>.995?255:0;v=[18+150*n+s,10+60*n+s,45+210*n+s];break}
+      case 'Macan': {const a=cell(x,y,32)[0];v=a>.22&&a<.42&&noise(x,y,8)>.35?[35,20,10]:[225,145+35*noise(x,y,64),55];break}
     }
-    image.data.set([v,v,v,255],(y*256+x)*4)
+    image.data.set(Array.isArray(v)?[...v,255]:[v,v,v,255],(y*256+x)*4)
   }
   ctx.putImageData(image,0,0)
   const map=new T.CanvasTexture(c);map.colorSpace=T.SRGBColorSpace;map.wrapS=map.wrapT=T.RepeatWrapping
@@ -307,7 +410,7 @@ export function finishMap(name) {
 export function mesh(o) {
   const def = shapes.get(o.kind) || shapes.get('Kubus')
   const mat = new T.MeshStandardMaterial({
-    color: o.color || '#ff865e',
+    color: COLORED.includes(o.texture) ? '#ffffff' : o.color || '#ff865e',
     map: finishMap(o.texture),
     metalness: o.metal ?? 0.08,
     roughness: o.rough ?? 0.55,

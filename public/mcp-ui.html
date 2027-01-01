@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap">
-  <link rel="stylesheet" href="/style.css?v=34a">
+  <link rel="stylesheet" href="/style.css?v=44d">
   <style>
     body { min-height: 100svh; background: #0c0d12; padding: 24px 16px 48px; }
     .wrap { max-width: 1080px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
@@ -54,7 +54,7 @@
       <div class="connect-intro"><h1>Hubungkan studio 3D</h1>
       <p>Salin URL server ini ke pengaturan konektor AI. Gunakan klien yang mendukung token Bearer.</p>
       <div class="secure-url"><code>https://ruhendar.kiospanel.my.id/mcp</code><button type="button" id="copyEndpoint" class="mcp-btn">Salin URL</button></div></div>
-      <button class="mcp-btn pairLaunch" data-chatgpt>ChatGPT MCP · Hubungkan dengan ID</button><label for="tokenInput">Token MCP</label>
+      <button class="mcp-btn pairLaunch" data-chatgpt><img src="/chatgpt.svg" width="20" alt=""> Hubungkan ChatGPT dengan ID</button><label for="tokenInput"><img src="/claude.svg" width="18" alt=""> Token MCP · Claude atau klien lain</label>
       <p>Ambil token dari menu MCP di studio. Konfirmasi di sini untuk melihat koneksi dan riwayat aktivitas.</p>
       <form id="verifyForm" class="token-form">
         <input id="tokenInput" type="password" placeholder="Tempel token 64 karakter" autocomplete="off" spellcheck="false" required>
@@ -280,5 +280,5 @@ async function copyValue(value) {
       }
     }, 4000)
   </script>
-<script defer src="/pair.js?v=34a"></script></body>
+<script defer src="/pair.js?v=44d"></script></body>
 </html>

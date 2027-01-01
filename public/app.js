@@ -21,6 +21,7 @@ async function library(){
  }
  $('#newProject').onclick=()=>{$('#createForm').reset();$('#createBox').showModal()}
  $('#createForm').onsubmit=e=>{e.preventDefault();$('#createBox').close();openProject({create:true,name:$('#projectName').value,dummy:$('#withDummy').checked})}
+ $('#launchAI').onclick=()=>location.href='/?editor='+data.active+'#ai'
  $('#resume').onclick=()=>openProject({id:data.active})
  $('#prefs').onclick=()=>$('#settingsBox').showModal()
  document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>b.closest('dialog').close())
@@ -51,7 +52,7 @@ try{
    $('#auth').hidden=true;$('#exit').hidden=false
    if(Number(new URLSearchParams(location.search).get('editor'))===state.project.id){
      $('#studio').hidden=false
-     const {start}=await import('/editor.js?v=34b');start(state,api,exit)
+     const {start}=await import('/editor.js?v=44d');start(state,api,exit);if(location.hash==='#ai')$('#studioAI').click()
    }else await library()
  }
 }catch(e){if($('#auth').hidden){document.body.append('Studio: '+e.message)}else $('#error').textContent=e.message}

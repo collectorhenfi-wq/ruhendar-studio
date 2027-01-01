@@ -1,4 +1,4 @@
-import {presets,preset} from './public/fx.js'
+import {presets,preset,customDefaults} from './public/fx.js'
 import {finishes,finishMap} from './public/shapes.js'
 async function copyValue(value) {
   if (!value) return alert('Belum ada token aktif.')
@@ -16,6 +16,15 @@ import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js'
 import { OBJExporter } from 'three/addons/exporters/OBJExporter.js'
 import { mesh, part, avatar, shapes } from './public/shapes.js'
 import { colors } from './public/colors.js'
+import * as ops from './public/mesh.js'
+import { unduh, toRoblox, rbxm, rbxmx, zip } from './public/export.js'
+import { STLExporter } from 'three/addons/exporters/STLExporter.js'
+import { PLYExporter } from 'three/addons/exporters/PLYExporter.js'
+import { assets, buildAsset } from './public/library.js'
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { OBJLoader } from 'three/addons/loaders/OBJLoader.js'
+import { recorder } from './public/recorder.js'
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 
 const ICONS = {
   select: '<path d="M5 3l14 9-6 2-2 6-6-17z"/>',
@@ -95,6 +104,7 @@ const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '
 const fmtTime = ts => new Date(ts).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
 const prettyJson = str => { try { return JSON.stringify(JSON.parse(str), null, 2) } catch { return str || '-' } }
 
+import {builder} from './public/builder.js'
 export function start({ scene: initialScene, rev: initialRev, project, camera: initialCamera }, api, exit) {
   let scene = initialScene
   let rev = initialRev
@@ -104,6 +114,7 @@ export function start({ scene: initialScene, rev: initialRev, project, camera: i
     <header class="rf-top">
       <div class="rf-top-left">
         <button class="project-back" id="allProjects" title="Kembali ke daftar proyek">‹ Proyek</button>
+        <button id="studioAI" title="Studio AI">${svg('spark',15)} AI</button>
         <button id="saveProject" title="Save Project (Ctrl+S)">Simpan proyek</button>
         <div class="rf-logo">
           <svg viewBox="0 0 40 44" width="20"><path fill="#ffbf80" d="M20 1 39 11 20 21 1 11Z"/><path fill="#e53955" d="M1 14 18 24V43L1 33Z"/><path fill="#b18aff" d="M22 24 39 14V24L31 29 39 34 22 43Z"/></svg>
@@ -117,6 +128,18 @@ export function start({ scene: initialScene, rev: initialRev, project, camera: i
         <button class="rf-mcp-pill" id="btnMcpPill" title="Buka MCP Hub"><span class="dot"></span><span id="mcpOnlineTxt">MCP AI</span></button>
         <button class="rf-icon-btn" id="btnSky" title="Tema Viewport">${svg('sun', 15)}</button>
         <button class="rf-icon-btn" id="btnDock" title="Tampilkan/Sembunyikan Panel">${svg('panel', 15)}</button>
+        <button class="rf-text-btn" id="btnDownload" title="Download model ke semua format">⬇ Download</button>
+        <button class="rf-text-btn" id="btnTools" aria-expanded="false">Alat ▾</button>
+        <div id="extraTools" hidden>
+        <button class="rf-text-btn" id="btnTheme" title="Ganti tampilan Blender atau langit">Tema</button>
+        <button class="rf-text-btn" id="btnImport" title="Impor model GLB atau OBJ">Impor</button>
+        <button class="rf-text-btn" id="btnFx" title="Buat efek partikel sendiri">VFX</button>
+        <button class="rf-text-btn" id="btnMesh" title="Edit titik, sisi, muka, pahat, modifier, fisika">Edit</button>
+        <button class="rf-text-btn" id="btnAsset" title="Naga, robot, pohon, rumah">Aset</button>
+        <button class="rf-text-btn" id="btnBulk" title="Edit banyak objek dan unggah tekstur">Massal</button>
+        <button class="rf-text-btn" id="btnGroup" title="Induk-anak dan pivot">Grup</button>
+        <button class="rf-text-btn" id="btnRec" title="Rekam video dan efek suara">Rekam</button>
+        </div>
         <button class="rf-export-btn" id="btnExport">Export</button>
         <button class="rf-icon-btn" id="btnLogout" title="Keluar akun">Keluar</button>
       </div>
@@ -189,12 +212,14 @@ export function start({ scene: initialScene, rev: initialRev, project, camera: i
         <button class="tl-btn active" id="tlLoop">Loop</button>
         <button class="tl-btn" id="tlAddKey">${svg('key', 13)} + Keyframe</button>
         <button class="tl-btn" id="tlDelKey">Hapus Key</button>
+        <button class="tl-btn" id="tlAudio">♪ Audio</button>
         <span class="tl-time" id="tlReadout">0.00 / 2.00 s</span>
         <label style="font-size:11.5px;color:var(--muted);display:flex;align-items:center;gap:4px">
           Durasi:
           <input id="tlDur" type="number" min="0.5" max="30" step="0.5" value="2" style="width:52px;height:26px;background:var(--bg);border:1px solid var(--border);border-radius:4px;padding:0 6px;font-family:var(--mono)">s
         </label>
       </div>
+      <div id="tlAudioTrack"></div>
       <div class="tl-tracks" id="tlTracks"></div>
     </section>
 
@@ -226,7 +251,13 @@ export function start({ scene: initialScene, rev: initialRev, project, camera: i
   const renderer = new T.WebGLRenderer({ antialias: true, alpha: true })
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = T.PCFSoftShadowMap
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
+  renderer.setPixelRatio(Math.min(Math.max(devicePixelRatio, 1.5), 2.5))
+  renderer.toneMapping = T.ACESFilmicToneMapping
+  renderer.toneMappingExposure = 1.05
+  const pmrem = new T.PMREMGenerator(renderer)
+  world.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture
+  world.environmentIntensity = 0.45
+  pmrem.dispose()
   const canvas = renderer.domElement
   view.prepend(canvas)
 
@@ -245,14 +276,17 @@ export function start({ scene: initialScene, rev: initialRev, project, camera: i
   const sun = new T.DirectionalLight(0xfff4e6, 2.2)
   sun.position.set(8, 14, 10)
   sun.castShadow = true
-  sun.shadow.mapSize.set(1024, 1024)
+  sun.shadow.mapSize.set(2048, 2048)
+  sun.shadow.bias = -0.0002
+  sun.shadow.normalBias = 0.02
+  sun.shadow.radius = 3
   sun.shadow.camera.near = 1
   sun.shadow.camera.far = 50
   sun.shadow.camera.left = -16
   sun.shadow.camera.right = 16
   sun.shadow.camera.top = 16
   sun.shadow.camera.bottom = -16
-  const hemi = new T.HemisphereLight(0xf3f7ff, 0x5d6478, 1.35)
+  const hemi = new T.HemisphereLight(0xf3f7ff, 0x5d6478, 0.8)
   world.add(group, floor, grid, axes, sun, hemi, gizmo.getHelper())
 
   function home() {
@@ -318,6 +352,7 @@ export function start({ scene: initialScene, rev: initialRev, project, camera: i
 
   // Sync external MCP edits + live MCP online count every 4s
   let mcpCache = null
+  let aiClients = [], aiFeed = [], showAi = () => {}
   async function pollMcpBadge() {
     try {
       const r = await fetch('/mcp/status')
@@ -325,32 +360,148 @@ export function start({ scene: initialScene, rev: initialRev, project, camera: i
       mcpCache = await r.json()
       const n = mcpCache.onlineCount || 0
       const names = (mcpCache.clients || []).filter(c => c.online).slice(0, 2).map(c => c.name).join(', ')
+      aiClients = (mcpCache.clients || []).filter(c => c.online)
+      showAi()
       $('#mcpOnlineTxt').textContent = n ? `MCP • ${n} online` : 'MCP AI'
       $('#vpOnlineTxt').textContent = n ? `${n} AI online${names ? ' (' + names + ')' : ''}` : '0 AI online'
     } catch {}
   }
   pollMcpBadge()
 
+  let tick = 0, busy = false, timelineSerial
   setInterval(async () => {
-    if (document.hidden) return
-    pollMcpBadge()
-    if (dirty || drag || ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return
-    const v = rev
+    if (document.hidden || busy) return
+    busy = true
     try {
-      const st = await api('scene')
-      if(st && st.project.id!==project.id){if(!dirty&&!drag)location.replace('/');return}
-      if (st && st.rev > v && rev === v && !dirty && !drag) {
-        scene = st.scene
-        rev = st.rev
-        previous = JSON.stringify(scene)
-        history = []
-        future = []
-        draw()
-        msg('Diperbarui dari MCP')
+      if (tick++ % 4 === 0) pollMcpBadge()
+      const live = await api('live')
+      if (!live) return
+      if (live.project !== project.id) { if (!dirty && !drag) location.replace('/'); return }
+      showAi(live.activity)
+      applyTimeline(live.timeline)
+      if (dirty || drag || ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return
+      const v = rev
+      if (live.rev > v) {
+        const st = await api('scene')
+        if (st && st.rev > v && rev === v && !dirty && !drag) {
+          const before = scene.length
+          scene = st.scene
+          rev = st.rev
+          previous = JSON.stringify(scene)
+          history = []
+          future = []
+          draw()
+          spawn(before, live.activity.at(-1)?.who)
+          msg('Diperbarui dari MCP')
+        }
       }
-      if(st?.camera && st.rev===rev && !dirty && st.camera.serial!==cameraSerial)aimCamera(st.camera)
-    } catch {}
-  }, 4000)
+      if (live.camera && live.rev === rev && !dirty && live.camera.serial !== cameraSerial) aimCamera(live.camera)
+    } catch {} finally { busy = false; capture() }
+  }, 1000)
+
+  const dock = document.createElement('div')
+  dock.className = 'ai-dock'
+  view.append(dock)
+  const toolText = t => ({ screenshot: 'Melihat hasil', add_object: 'Menambah objek', add_asset: 'Membuat model', remove_object: 'Menghapus objek', set_color: 'Mewarnai', set_texture: 'Memasang tekstur', set_animation: 'Membuat gerakan', play_animation: 'Memutar animasi', set_animation_duration: 'Mengatur durasi', modify_mesh: 'Membentuk mesh', set_vfx: 'Memasang efek', list_scene: 'Membaca scene' }[t] || t.replaceAll('_', ' '))
+  const cards = [['claude', 'Claude', /claude|anthropic/i], ['chatgpt', 'ChatGPT', /chatgpt|openai/i]].map(([id, label, test]) => {
+    const el = document.createElement('div')
+    el.className = 'ai-card ' + id
+    el.hidden = true
+    el.innerHTML = `<span class="ai-orb"><i></i><i></i><img src="/${id}.svg" alt=""></span><div><strong>${label}</strong><small></small><ul></ul></div><button aria-label="Kecilkan">–</button><b class="ai-bar"></b>`
+    el.querySelector('img').onerror = e => e.target.remove()
+    el.querySelector('button').onclick = () => el.classList.toggle('mini')
+    dock.append(el)
+    return { el, test }
+  })
+  showAi = (feed = aiFeed) => {
+    aiFeed = feed
+    for (const { el, test } of cards) {
+      const mine = feed.filter(a => test.test(a.who)), working = mine.some(a => a.age < 6000)
+      el.hidden = !mine.length && !aiClients.some(c => test.test(c.name))
+      el.classList.toggle('busy', working)
+      el.querySelector('small').textContent = working ? 'Sedang membuat…' : 'Terhubung'
+      el.querySelector('ul').replaceChildren(...mine.slice(-3).map(a => Object.assign(document.createElement('li'), { textContent: toolText(a.tool), className: a.ok ? '' : 'fail' })))
+    }
+  }
+  function spawn(first, who = '') {
+    const count = Math.min(80, scene.length - first)
+    for (let k = 0; k < count; k++) {
+      const m = group.children[first + k]
+      if (!m?.geometry) continue
+      const ghost = new T.Mesh(m.geometry, new T.MeshBasicMaterial({ color: /chatgpt|openai/i.test(who) ? 0x19c39c : 0xff9a5a, wireframe: true, transparent: true, opacity: 0 }))
+      ghost.position.copy(m.position)
+      ghost.quaternion.copy(m.quaternion)
+      world.add(ghost)
+      spawns.push({ m, ghost, size: m.scale.clone(), at: performance.now() + k * Math.min(160, 3000 / count) })
+      m.scale.setScalar(0.001)
+    }
+  }
+  function stepSpawns(now) {
+    for (let i = spawns.length - 1; i >= 0; i--) {
+      const p = spawns[i], t = T.MathUtils.clamp((now - p.at) / 700, 0, 1)
+      p.m.scale.copy(p.size).multiplyScalar(Math.max(0.001, 1 + 2.70158 * (t - 1) ** 3 + 1.70158 * (t - 1) ** 2))
+      p.ghost.scale.copy(p.size).multiplyScalar(1.6 - 0.5 * t)
+      p.ghost.material.opacity = t ? 1 - t : 0
+      if (t === 1) { p.m.scale.copy(p.size); world.remove(p.ghost); p.ghost.material.dispose(); spawns.splice(i, 1) }
+    }
+  }
+  function applyTimeline(tl) {
+    const first = timelineSerial === undefined
+    if (!tl || tl.serial === timelineSerial) { if (first) timelineSerial = 0; return }
+    timelineSerial = tl.serial
+    if (tl.duration) { animDuration = tl.duration; $('#tlDur').value = tl.duration }
+    if (tl.loop !== undefined) { animLoop = tl.loop; $('#tlLoop').classList.toggle('active', animLoop) }
+    if (!first && tl.action) {
+      if (animPlaying) togglePlay()
+      animTime = Math.min(tl.from || 0, animDuration)
+      if (tl.action === 'play') togglePlay(); else applyAnimationAt(animTime)
+    }
+    renderTimeline()
+  }
+  function renderAudioTrack() {
+    $('#tlAudioTrack').replaceChildren(...scene.filter(o => o.audio).map(o => {
+      const b = document.createElement('button')
+      b.textContent = `♪ ${o.name || o.kind}, detik ${(o.at || 0).toFixed(1)}`
+      b.style.marginLeft = Math.min(75, ((o.at || 0) / animDuration) * 100) + '%'
+      b.onclick = () => openAudio(scene.indexOf(o))
+      return b
+    }))
+  }
+  function openAudio(index = selected) {
+    if (!scene.length) return msg('Tambah satu objek dulu.')
+    const body = openModal('Audio di timeline', `
+      <label>Tempel ke objek <select class="prop-input" data-obj>${scene.map((o, i) => `<option value="${i}" ${i === index ? 'selected' : ''}>${esc(o.name || o.kind)}</option>`).join('')}</select></label>
+      <label>Mulai di detik ke <input class="prop-input" type="number" data-at min="0" max="30" step="0.1"></label>
+      <label class="drop"><strong>Pilih file audio</strong><small>MP3, WAV, atau OGG, maksimal 600 KB</small><input type="file" accept="audio/*" data-file></label>
+      <button class="mcp-btn primary" data-save>Simpan detik</button> <button class="mcp-btn" data-del>Hapus audio</button>
+      <p role="status"></p>`)
+    const q = sel => body.querySelector(sel), status = q('[role=status]'), target = () => scene[+q('[data-obj]').value]
+    const fill = () => { const o = target(); q('[data-at]').value = (o.audio ? o.at || 0 : animTime).toFixed(1); status.textContent = o.audio ? 'Objek ini sudah punya audio.' : '' }
+    q('[data-obj]').onchange = fill
+    fill()
+    const place = o => {
+      o.at = T.MathUtils.clamp(+q('[data-at]').value || 0, 0, 29)
+      if (o.at >= animDuration) { animDuration = Math.min(30, o.at + 2); $('#tlDur').value = animDuration }
+      commit()
+      renderTimeline()
+      status.textContent = `Audio mulai di detik ${o.at.toFixed(1)}`
+    }
+    q('[data-file]').onchange = e => {
+      const file = e.target.files[0], o = target()
+      if (!file) return
+      if (!file.type.startsWith('audio/') || file.size > 600000) { status.textContent = 'Pakai file audio maksimal 600 KB.'; return }
+      const reader = new FileReader()
+      reader.onload = () => {
+        const used = scene.reduce((n, c) => n + (c.map?.length || 0) + (c.geo?.length || 0) + (c === o ? 0 : c.audio?.length || 0), 0)
+        if (used + reader.result.length > 1200000) { status.textContent = 'Proyek penuh. Hapus audio atau model lain dulu.'; return }
+        o.audio = reader.result
+        place(o)
+      }
+      reader.readAsDataURL(file)
+    }
+    q('[data-save]').onclick = () => target().audio ? place(target()) : status.textContent = 'Unggah audio dulu.'
+    q('[data-del]').onclick = () => { const o = target(); delete o.audio; delete o.at; rec.stopSound(); commit(); renderTimeline(); status.textContent = 'Audio dihapus.' }
+  }
 
   function commit() {
     history.push(previous)
@@ -390,24 +541,26 @@ export function start({ scene: initialScene, rev: initialRev, project, camera: i
     $('#stats').textContent = `${scene.length} objek • ${verts.toLocaleString('id-ID')} verts • ${Math.round(tris).toLocaleString('id-ID')} tris`
   }
 
-  let captureTimer, cameraSerial=null
+  let captureTimer, cameraSerial=null, lastShot=''
+  const spawns=[]
   async function capture(manual=false){
     clearTimeout(captureTimer)
     await pending
-    if(failed||dirty||drag||!view.clientWidth){if(manual)msg('Periksa penyimpanan dan posisi layar.');return false}
+    if(failed||dirty||drag||spawns.length||!view.clientWidth){if(manual)msg('Periksa penyimpanan dan posisi layar.');return false}
     const helper=gizmo.getHelper(), was=helper.visible
     try{
       helper.visible=false
       renderer.render(world,camera)
       const frame=document.createElement('canvas'), factor=Math.min(1,900/canvas.width,640/canvas.height)
       frame.width=Math.max(1,Math.round(canvas.width*factor));frame.height=Math.max(1,Math.round(canvas.height*factor))
-      const ctx=frame.getContext('2d');ctx.fillStyle=darkSky?'#171b29':'#a4c6f2';ctx.fillRect(0,0,frame.width,frame.height);ctx.drawImage(canvas,0,0,frame.width,frame.height)
+      const ctx=frame.getContext('2d');ctx.fillStyle=blender?'#393939':darkSky?'#171b29':'#a4c6f2';ctx.fillRect(0,0,frame.width,frame.height);ctx.drawImage(canvas,0,0,frame.width,frame.height)
       helper.visible=was
       const jpeg=frame.toDataURL('image/jpeg',.78).split(',')[1]
-      await api('project/save',{id:project.id,rev,jpeg,camera:cameraSerial})
+      const shot=rev+':'+cameraSerial+':'+jpeg
+      if(manual||shot!==lastShot){await api('project/save',{id:project.id,rev,jpeg,camera:cameraSerial});lastShot=shot}
       if(manual)msg('Proyek dan pratinjau tersimpan')
       return true
-    }catch(e){msg('Pratinjau: '+e.message);return false}finally{helper.visible=was}
+    }catch(e){if(manual)msg('Pratinjau: '+e.message);return false}finally{helper.visible=was}
   }
   function schedulePreview(){clearTimeout(captureTimer);captureTimer=setTimeout(()=>capture(),1200)}
   $('#saveProject').onclick=()=>{save();capture(true)}
@@ -425,16 +578,43 @@ export function start({ scene: initialScene, rev: initialRev, project, camera: i
     scene.forEach((item,index)=>{
       const f=item.fx;if(!f||item.visible===false)return
       const g=new T.BufferGeometry();g.setAttribute('position',new T.BufferAttribute(new Float32Array(f.count*3),3))
-      const mat=new T.PointsMaterial({map:sprite,color:f.color,size:.11*f.size,transparent:true,opacity:.91,depthWrite:false,blending:['Api','Aura','Portal','Percikan','Petir','Galaksi','KembangApi','Meteor'].includes(f.type)?T.AdditiveBlending:T.NormalBlending})
+      const custom=f.type==='Kustom'
+      if(custom)g.setAttribute('color',new T.BufferAttribute(new Float32Array(f.count*3),3))
+      const mat=new T.PointsMaterial({map:sprite,color:custom?0xffffff:f.color,vertexColors:custom,size:.11*f.size*(custom?1.8:1),transparent:true,opacity:.91,depthWrite:false,blending:(custom&&f.glow)||['Api','Aura','Portal','Percikan','Petir','Galaksi','KembangApi','Meteor'].includes(f.type)?T.AdditiveBlending:T.NormalBlending})
+      mat.toneMapped=false
       const cloud=new T.Points(g,mat);cloud.frustumCulled=false;cloud.userData={f,index};effects.add(cloud)
     })
     tickEffects(performance.now()*.001)
+  }
+  function tickCustom(f,t,pos,col){
+    const d={...customDefaults,...f}, c1=new T.Color(d.color), c2=new T.Color(d.color2), c=new T.Color()
+    const rnd=(i,k)=>{const n=Math.sin(i*12.9898+k*78.233)*43758.5453;return n-Math.floor(n)}
+    for(let i=0;i<d.count;i++){
+      const u=(rnd(i,1)+t/d.life)%1, age=u*d.life, a=rnd(i,2)*Math.PI*2
+      const tilt=rnd(i,3)*d.spread*Math.PI, side=Math.sin(tilt)*d.power
+      let x=0,y=0,z=0
+      if(d.shape==='cincin'){x=Math.cos(a);z=Math.sin(a)}
+      else if(d.shape==='kotak'){x=rnd(i,4)*2-1;z=rnd(i,5)*2-1}
+      else if(d.shape==='bola'){const h=rnd(i,4)*2-1,r=Math.sqrt(1-h*h);x=Math.cos(a)*r;y=h;z=Math.sin(a)*r}
+      pos.setXYZ(i,
+        x+Math.cos(a)*side*age+Math.sin(t*3+i)*d.turbulence*u,
+        y+Math.cos(tilt)*d.power*age-d.gravity*age*age/2,
+        z+Math.sin(a)*side*age+Math.cos(t*2.3+i*1.7)*d.turbulence*u)
+      c.copy(c1).lerp(c2,u)
+      if(d.glow)c.multiplyScalar(1-u*u)
+      col.setXYZ(i,c.r,c.g,c.b)
+    }
+    col.needsUpdate=true
+    pos.needsUpdate=true
   }
   function tickEffects(time){
     for(const cloud of effects.children){
       const {f,index}=cloud.userData,mesh=group.children[index];if(!mesh)continue
       cloud.position.copy(mesh.position);cloud.scale.setScalar(f.size)
+      // jendela waktu efek di timeline; saat animasi berhenti selalu tampil
+      cloud.visible=!animPlaying||(animTime>=(f.start||0)&&(!f.duration||animTime<(f.start||0)+f.duration))
       const t=time*f.speed, pos=cloud.geometry.attributes.position
+      if(f.type==='Kustom'){ tickCustom(f,t,pos,cloud.geometry.attributes.color); continue }
       for(let i=0;i<f.count;i++){
         const u=(i*.618034+t*.56)%1, a=i*2.39996+t, r=.35+.65*((i*.731)%1),x=Math.cos(a),z=Math.sin(a)
         switch(f.type){
@@ -506,9 +686,37 @@ export function start({ scene: initialScene, rev: initialRev, project, camera: i
     group.clear()
     scene.forEach(o => {
       const m = mesh(o)
+      if (o.geo && o.kind === 'Kubus') {
+        const q = new Int16Array(Uint8Array.from(atob(o.geo), c => c.charCodeAt(0)).buffer)
+        const g = new T.BufferGeometry()
+        g.setAttribute('position', new T.BufferAttribute(Float32Array.from(q, v => v / 16000), 3))
+        g.computeVertexNormals()
+        // UV datar dari depan supaya tekstur gambar tetap bisa dipakai
+        g.setAttribute('uv', new T.BufferAttribute(Float32Array.from({ length: q.length / 3 * 2 }, (_, i) => q[Math.floor(i / 2) * 3 + i % 2] / 32000 + 0.5), 2))
+        m.geometry.dispose()
+        m.geometry = g
+      }
+      if (o.map) {
+        const tex = new T.TextureLoader().load(o.map, () => { m.material.needsUpdate = true })
+        tex.colorSpace = T.SRGBColorSpace
+        tex.anisotropy = renderer.capabilities.getMaxAnisotropy()
+        m.material.map = tex
+      }
+      if (o.uv && m.material.map) {
+        // tekstur bawaan dipakai bersama, jadi disalin dulu
+        if (!o.map) m.material.map = m.material.map.clone()
+        const tex = m.material.map
+        tex.wrapS = tex.wrapT = T.RepeatWrapping
+        tex.repeat.set(o.uv.repeat, o.uv.repeat)
+        tex.offset.set(o.uv.x, o.uv.y)
+        tex.center.set(0.5, 0.5)
+        tex.rotation = T.MathUtils.degToRad(o.uv.angle)
+        if (!o.map) tex.needsUpdate = true
+      }
       applyShading(m, o)
       group.add(m)
     })
+    applyRig()
     resetEffects()
     updateStats()
     select(scene.length ? Math.min(Math.max(0, selected), scene.length - 1) : -1)
@@ -886,6 +1094,7 @@ export function start({ scene: initialScene, rev: initialRev, project, camera: i
 
   function renderTimeline() {
     tlReadout.textContent = `${animTime.toFixed(2)} / ${animDuration.toFixed(2)} s`
+    renderAudioTrack()
     $('#tlPlay').innerHTML = `${svg(animPlaying ? 'pause' : 'play', 13)} ${animPlaying ? 'Jeda' : 'Putar'}`
     $('#tlPlay').classList.toggle('active', animPlaying)
     if (timelineEl.hidden) return
@@ -917,6 +1126,41 @@ export function start({ scene: initialScene, rev: initialRev, project, camera: i
       row.querySelector('.tl-label').onclick = () => select(i)
       tlTracks.append(row)
     })
+  }
+
+  // Hierarki: world = koreksi_induk * koreksi_sendiri * pose. Disimpan agar gizmo bisa membaliknya.
+  function applyRig() {
+    const at = new Map(scene.map((o, i) => [o.rigId, i]).filter(x => x[0]))
+    const mat = (p, r, s) => new T.Matrix4().compose(new T.Vector3(...p), new T.Quaternion().setFromEuler(new T.Euler(...r)), new T.Vector3(...s))
+    const done = new Map()
+    const delta = (i, seen = new Set()) => {
+      if (done.has(i)) return done.get(i)
+      seen.add(i)
+      const o = scene[i], m = group.children[i], j = at.get(o.parentId)
+      const out = j === undefined || seen.has(j) ? new T.Matrix4() : delta(j, seen).clone()
+      if (o.bind && m) {
+        const b = o.bind, pv = o.pivot || b.p, s = o.bone ? b.s : m.scale.toArray()
+        const pos = m.position.toArray().map((v, k) => pv[k] + v - b.p[k])
+        out.multiply(mat(pos, m.rotation.toArray().slice(0, 3), s))
+          .multiply(mat([0, 0, 0], b.r, b.s).invert())
+          .multiply(new T.Matrix4().makeTranslation(-pv[0], -pv[1], -pv[2]))
+      }
+      done.set(i, out)
+      return out
+    }
+    const world = scene.map((o, i) => {
+      const m = group.children[i]
+      if (!m || (!o.parentId && !o.bind) || (drag && i === selected)) return null
+      const d = delta(i)
+      m.updateMatrix()
+      return [m, o.bind ? d.clone().multiply(mat(o.bind.p, o.bind.r, o.bind.s)) : d.clone().multiply(m.matrix), m.matrix.clone()]
+    })
+    for (const x of world) {
+      if (!x) continue
+      const [m, w, pose] = x
+      m.userData.rig = w.clone().multiply(pose.invert())
+      w.decompose(m.position, m.quaternion, m.scale)
+    }
   }
 
   function applyAnimationAt(t) {
@@ -976,10 +1220,12 @@ export function start({ scene: initialScene, rev: initialRev, project, camera: i
         m.rotation.fromArray(o.r); m.scale.fromArray(o.s)
       }
     })
+    applyRig()
   }
 
   function togglePlay() {
     animPlaying = !animPlaying
+    if (animPlaying) rec.sound(animTime); else rec.stopSound()
     lastFrame = performance.now()
     if (!animPlaying) applyAnimationAt(animTime)
     renderTimeline()
@@ -987,6 +1233,7 @@ export function start({ scene: initialScene, rev: initialRev, project, camera: i
   }
 
   $('#tlPlay').onclick = togglePlay
+  $('#tlAudio').onclick = () => openAudio()
   $('#tlReset').onclick = () => { animTime = 0; applyAnimationAt(0); renderTimeline() }
   $('#tlLoop').onclick = e => { animLoop = !animLoop; e.currentTarget.classList.toggle('active', animLoop) }
   $('#tlAddKey').onclick = () => addKeyframeAt(selected, animTime)
@@ -1054,45 +1301,48 @@ export function start({ scene: initialScene, rev: initialRev, project, camera: i
     search.focus()
   }
 
+  const FORMATS = [['rbxm', 'Roblox Studio'], ['rbxmx', 'Roblox (XML)'], ['glb', 'Blender, Unity, web'], ['obj', 'Semua aplikasi 3D'],
+    ['stl', 'Cetak 3D'], ['ply', 'Mesh berwarna'], ['blend', 'Blender asli'], ['png', 'Render gambar HD'], ['json', 'Cadangan proyek']]
+  async function build(ext, stud) {
+    if (ext === 'rbxm') return rbxm(toRoblox(group, scene, stud))
+    if (ext === 'rbxmx') return rbxmx(toRoblox(group, scene, stud))
+    if (ext === 'png') return renderImage()
+    if (ext === 'json') return JSON.stringify(scene, null, 2)
+    if (ext === 'blend') { await pending; if (failed) throw Error('Simpan proyek terlebih dahulu'); return api('blend', {}) }
+    group.updateMatrixWorld(true)
+    if (ext === 'glb') return new GLTFExporter().parseAsync(group, { binary: true })
+    if (ext === 'obj') return new OBJExporter().parse(group)
+    if (ext === 'stl') return new STLExporter().parse(group, { binary: true })
+    return new PLYExporter().parse(group, () => {}, {})
+  }
   function openExportModal() {
-    const body = openModal('Ekspor Proyek 3D', `
-      <p style="margin:0;color:var(--muted)">Pilih format ekspor. Gunakan <strong>.glb</strong> untuk Roblox Studio &amp; web 3D, atau <strong>.blend</strong> untuk membuka langsung di Blender 4.3.</p>
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px">
-        <button class="lib-card" data-ext="glb"><strong>.GLB (Disarankan)</strong><small>Roblox Studio, Blender, Unity</small></button>
-        <button class="lib-card" data-ext="blend"><strong>.BLEND (Blender Asli)</strong><small>Dirender oleh Blender 4.3.2</small></button>
-        <button class="lib-card" data-ext="obj"><strong>.OBJ (Geometri)</strong><small>Format mesh universal</small></button>
-        <button class="lib-card" data-ext="json"><strong>.JSON (Cadangan)</strong><small>Simpan data proyek mentah</small></button>
-      </div>
-    `)
-    body.querySelectorAll('[data-ext]').forEach(b => {
-      b.onclick = async () => {
-        const ext = b.dataset.ext
-        try {
-          let data
-          if (ext === 'blend') {
-            await pending
-            if (failed) throw Error('Simpan proyek terlebih dahulu')
-            msg('Blender sedang menyiapkan file .blend…')
-            data = await api('blend', {})
-          } else if (ext === 'glb') {
-            data = await new GLTFExporter().parseAsync(group, { binary: true })
-          } else if (ext === 'obj') {
-            data = new OBJExporter().parse(group)
-          } else {
-            data = JSON.stringify(scene, null, 2)
+    const body = openModal('Download model', `
+      <p role="status" class="dl-status"></p>
+      <button class="dl-all" data-ext="zip"><strong>Download semua format</strong><small>Satu file ZIP berisi semuanya</small></button>
+      <div class="dl-grid">${FORMATS.map(([e, d]) => `<button class="dl-card" data-ext="${e}"><strong>.${e}</strong><small>${d}</small></button>`).join('')}</div>
+      <label>Skala Roblox (stud per unit) <input class="prop-input" type="number" data-stud value="3" min="0.5" max="20" step="0.5"></label>
+      `)
+    const status = body.querySelector('[role=status]'), buttons = [...body.querySelectorAll('[data-ext]')]
+    buttons.forEach(b => b.onclick = async () => {
+      const ext = b.dataset.ext, stud = +body.querySelector('[data-stud]').value || 3, missed = []
+      buttons.forEach(x => x.disabled = true)
+      status.textContent = 'Menyiapkan file…'
+      try {
+        if (!scene.length) throw Error('Proyek masih kosong.')
+        let data
+        if (ext === 'zip') {
+          const files = []
+          for (const [e] of FORMATS) {
+            status.textContent = `Membuat .${e}…`
+            try { files.push(['Ruhendar.' + e, new Uint8Array(await new Blob([await build(e, stud)]).arrayBuffer())]) }
+            catch (err) { console.warn(e, err); missed.push('.' + e) }
           }
-          const a = document.createElement('a')
-          a.href = URL.createObjectURL(new Blob([data]))
-          a.download = 'Ruhendar.' + ext
-          a.click()
-          setTimeout(() => URL.revokeObjectURL(a.href), 30000)
-          modal.close()
-          msg(`File Ruhendar.${ext} siap diunduh`)
-        } catch (e) {
-          msg(e.message)
-          modal.close()
-        }
-      }
+          data = zip(files)
+        } else data = await build(ext, stud)
+        const name = 'Ruhendar.' + ext, url = await unduh(name, data)
+        status.innerHTML = `<a class="mcp-btn primary" href="${url}" download="${name}">Unduh ${name}</a>${missed.length ? `<br>Tidak ikut: ${missed.join(', ')}` : ''}`
+      } catch (err) { status.textContent = err.message }
+      buttons.forEach(x => x.disabled = false)
     })
   }
 
@@ -1441,6 +1691,379 @@ export function start({ scene: initialScene, rev: initialRev, project, camera: i
   $('#btnSky').onclick = toggleSky
   $('#btnDock').onclick = toggleDock
   $('#btnExport').onclick = openExportModal
+  $('#btnDownload').onclick = openExportModal
+
+  let blender = localStorage.blender !== 'false'
+  const catcher = new T.Mesh(new T.PlaneGeometry(200, 200), new T.ShadowMaterial({ opacity: 0.35 }))
+  catcher.rotation.x = -Math.PI / 2
+  catcher.position.y = -0.001
+  catcher.receiveShadow = true
+  world.add(catcher)
+  const setTheme = () => {
+    view.classList.toggle('blender', blender)
+    catcher.visible = blender
+    floor.visible = !blender && gridOn
+    grid.material.transparent = true
+    grid.material.opacity = blender ? 0.65 : 1
+  }
+  setTheme()
+  $('#btnTheme').onclick = () => { blender = !blender; localStorage.blender = blender; setTheme() }
+
+  const dirs = [[1, 0, 0, 'X', '#ff4058'], [0, 1, 0, 'Y', '#7ed321'], [0, 0, 1, 'Z', '#3b8cff'], [-1, 0, 0, '', '#ff4058'], [0, -1, 0, '', '#7ed321'], [0, 0, -1, '', '#3b8cff']]
+  const nav = document.createElement('div')
+  nav.className = 'nav-gizmo'
+  nav.innerHTML = dirs.map((d, i) => `<button data-d="${i}" style="--c:${d[4]}" class="${d[3] ? '' : 'neg'}" aria-label="Lihat dari sumbu">${d[3]}</button>`).join('')
+  view.append(nav)
+  const look = (x, y, z) => {
+    const distance = camera.position.distanceTo(orbit.target)
+    camera.position.copy(orbit.target).add(new T.Vector3(x, y, z + (y ? 0.001 : 0)).normalize().multiplyScalar(distance))
+    orbit.update()
+  }
+  nav.onclick = e => { const i = e.target.dataset.d; if (i !== undefined) look(...dirs[i].slice(0, 3)) }
+  const spinNav = () => {
+    const q = camera.quaternion.clone().invert()
+    for (let i = 0; i < 6; i++) {
+      const v = new T.Vector3(...dirs[i].slice(0, 3)).applyQuaternion(q), b = nav.children[i]
+      b.style.transform = `translate(${v.x * 28}px,${-v.y * 28}px)`
+      b.style.zIndex = Math.round(v.z * 10) + 11
+    }
+  }
+
+  function renderImage() {
+    const ratio = renderer.getPixelRatio()
+    const hidden = [gizmo.getHelper(), grid, axes, floor, marks].filter(o => o.visible)
+    hidden.forEach(o => o.visible = false)
+    catcher.visible = true
+    renderer.setPixelRatio(Math.min(4, Math.max(ratio, 2400 / view.clientWidth)))
+    renderer.render(world, camera)
+    const out = document.createElement('canvas')
+    out.width = canvas.width
+    out.height = canvas.height
+    const ctx = out.getContext('2d'), bg = ctx.createRadialGradient(out.width / 2, out.height * 0.35, 0, out.width / 2, out.height / 2, out.width * 0.75)
+    bg.addColorStop(0, '#4a4f63')
+    bg.addColorStop(1, '#14151c')
+    ctx.fillStyle = bg
+    ctx.fillRect(0, 0, out.width, out.height)
+    ctx.drawImage(canvas, 0, 0)
+    renderer.setPixelRatio(ratio)
+    hidden.forEach(o => o.visible = true)
+    catcher.visible = blender
+    return new Promise(resolve => out.toBlob(resolve, 'image/png'))
+  }
+  const tools = $('#extraTools')
+  $('#btnTools').onclick = e => { tools.hidden = !tools.hidden; e.currentTarget.setAttribute('aria-expanded', !tools.hidden) }
+  tools.addEventListener('click', () => { tools.hidden = true; $('#btnTools').setAttribute('aria-expanded', 'false') })
+  const rec = recorder({ canvas, scene: () => scene, selected: () => selected, msg, commit, openModal,
+    play: () => { animTime = 0; if (!animPlaying) togglePlay() } })
+  $('#btnRec').onclick = rec.menu
+  $('#studioAI').onclick = builder(()=>structuredClone(scene),async (items,before)=>{
+    await pending
+    if(failed||dirty||drag||animPlaying||JSON.stringify(scene)!==JSON.stringify(before))throw Error('Hentikan animasi atau minta build baru jika proyek berubah.')
+    const state=await api('scene')
+    if(state?.rev!==rev||state.project.id!==project.id||failed||dirty||drag||JSON.stringify(scene)!==JSON.stringify(before))throw Error('Proyek berubah. Periksa ulang sebelum build.')
+    addObjects(...items)
+    focusCamera(true)
+    await pending
+    if(failed)throw Error('Part tampil lokal tetapi gagal disimpan. Cek status proyek.')
+  })
+
+  async function importModel(file) {
+    if (!/\.(glb|gltf|obj)$/i.test(file.name)) throw new Error('Pilih file .glb, .gltf, atau .obj.')
+    const obj = /\.obj$/i.test(file.name)
+    const root = obj ? new OBJLoader().parse(await file.text())
+      : (await new GLTFLoader().parseAsync(await file.arrayBuffer(), '')).scene
+    root.updateMatrixWorld(true)
+    const byColor = new Map()
+    let total = 0
+    root.traverse(n => {
+      if (!n.isMesh) return
+      const g = n.geometry, p = g.attributes.position, v = new T.Vector3(), count = g.index ? g.index.count : p.count
+      if ((total += count / 3) > 300000) throw new Error('Model lebih dari 300.000 segitiga. Kecilkan dulu di Blender.')
+      const c = [n.material].flat()[0]?.color
+      let color = c && !obj ? '#' + c.getHexString() : '#c9ccd8'
+      if (!byColor.has(color) && byColor.size >= 8) color = byColor.keys().next().value
+      if (!byColor.has(color)) byColor.set(color, [])
+      const list = byColor.get(color)
+      for (let i = 0; i < count; i++) {
+        v.fromBufferAttribute(p, g.index ? g.index.getX(i) : i).applyMatrix4(n.matrixWorld)
+        list.push(v.x, v.y, v.z)
+      }
+    })
+    if (!total) throw new Error('Tidak ada mesh di file ini.')
+    const box = new T.Box3()
+    for (const list of byColor.values()) box.union(new T.Box3().setFromArray(list))
+    const size = box.getSize(new T.Vector3()), mid = box.getCenter(new T.Vector3())
+    const k = 2 / Math.max(size.x, size.y, size.z, 1e-6)
+    const base = file.name.replace(/\.\w+$/, '').slice(0, 40), parts = []
+    for (const [color, list] of byColor) {
+      const tris = ops.simplify(list, Math.max(200, Math.floor(10000 * (list.length / 9 / total))))
+      if (!tris.length) continue
+      const geo = ops.encode(tris.map((v, i) => (v - mid.getComponent(i % 3)) * k * 16000))
+      parts.push({ name: parts.length ? `${base} ${parts.length + 1}` : base, kind: 'Kubus', geo, color, texture: 'Polos',
+        p: [0, size.y * k / 2, 0], r: [0, 0, 0], s: [1, 1, 1], visible: true, metal: 0.15, rough: 0.45 })
+    }
+    if (parts.length > 1) {
+      const rootId = crypto.randomUUID()
+      parts.forEach((o, i) => {
+        o.rigId = i ? crypto.randomUUID() : rootId
+        if (i) o.parentId = rootId
+        o.bind = { p: [...o.p], r: [...o.r], s: [...o.s] }
+      })
+    }
+    const used = [...scene, ...parts].reduce((n, o) => n + (o.geo?.length || 0) + (o.map?.length || 0) + (o.audio?.length || 0), 0)
+    if (scene.length + parts.length > 500 || used > 1200000) throw new Error('Proyek penuh. Hapus model, tekstur, atau audio lain dulu.')
+    selected = scene.length
+    scene.push(...parts)
+    commit()
+    msg(`Model diimpor (${parts.length} bagian)`)
+  }
+  $('#btnImport').onclick = () => {
+    const body = openModal('Impor model 3D', `
+      <label class="drop"><strong>Ketuk untuk pilih file .glb atau .obj</strong><small>Model besar otomatis disederhanakan</small><input type="file" data-file></label>
+      <p role="status"></p>`)
+    const input = body.querySelector('[data-file]'), status = body.querySelector('[role=status]')
+    input.onchange = async () => {
+      const file = input.files[0]
+      if (!file) return
+      status.textContent = `Membaca ${file.name}…`
+      try {
+        await importModel(file)
+        modal.close()
+      } catch (e) { status.textContent = e.message || 'File tidak bisa dibaca.' }
+    }
+  }
+
+  const templates = () => { try { return JSON.parse(localStorage.vfxTemplates || '{}') } catch { return {} } }
+  $('#btnFx').onclick = () => {
+    const o = scene[selected]
+    if (!o || o.locked) return msg('Pilih objek yang tidak terkunci.')
+    let f = { ...preset('Kustom'), start: 0, duration: 0, ...(o.fx?.type === 'Kustom' ? o.fx : {}) }
+    const sliders = [['count','Jumlah',8,300,1],['size','Ukuran',0.1,4,0.1],['speed','Kecepatan',0.1,5,0.1],['power','Tenaga',0,10,0.1],['spread','Sebaran',0,1,0.05],['gravity','Gravitasi',-5,10,0.1],['life','Umur (detik)',0.2,6,0.1],['turbulence','Turbulensi',0,2,0.05],['start','Mulai (detik)',0,10,0.1],['duration','Lama (0 = terus)',0,10,0.1]]
+    const saved = templates()
+    const body = openModal('Editor VFX', `
+      <label>Template <select class="prop-input" data-load><option value="">Pilih…</option>${Object.keys(saved).map(n => `<option>${esc(n)}</option>`).join('')}</select></label>
+      <label>Pemancar <select class="prop-input" data-k="shape">${['titik','bola','cincin','kotak'].map(v => `<option>${v}</option>`).join('')}</select></label>
+      <label>Warna awal <input type="color" data-k="color"> akhir <input type="color" data-k="color2"></label>
+      ${sliders.map(([k, n, a, b, s]) => `<label class="fx-row">${n}<input type="range" data-k="${k}" min="${a}" max="${b}" step="${s}"><output></output></label>`).join('')}
+      <label><input type="checkbox" data-k="glow"> Menyala</label>
+      <label><input class="prop-input" data-name maxlength="30" placeholder="Nama template"><button class="mcp-btn" data-save>Simpan template</button></label>
+      <button class="mcp-btn primary" data-ok>Pasang efek</button> <button class="mcp-btn" data-off>Hapus efek</button>`)
+    const inputs = [...body.querySelectorAll('[data-k]')], original = o.fx
+    let done = false
+    const fill = () => inputs.forEach(el => { if (el.type === 'checkbox') el.checked = f[el.dataset.k]; else el.value = f[el.dataset.k]; if (el.type === 'range') el.nextElementSibling.value = el.value })
+    const show = () => { o.fx = { ...f }; resetEffects() }
+    body.oninput = e => {
+      const el = e.target, k = el.dataset.k
+      if (!k) return
+      f[k] = el.type === 'checkbox' ? el.checked : el.type === 'range' ? +el.value : el.value
+      if (el.type === 'range') el.nextElementSibling.value = el.value
+      show()
+    }
+    body.querySelector('[data-load]').onchange = e => { if (saved[e.target.value]) { f = { ...saved[e.target.value] }; fill(); show() } }
+    body.querySelector('[data-save]').onclick = () => {
+      const name = body.querySelector('[data-name]').value.trim()
+      if (!name) return msg('Isi nama template dulu.')
+      try { localStorage.vfxTemplates = JSON.stringify({ ...templates(), [name]: f }); msg('Template disimpan') } catch { msg('Template gagal disimpan.') }
+    }
+    const finish = fx => { done = true; if (fx) o.fx = fx; else delete o.fx; modal.close(); commit() }
+    body.querySelector('[data-ok]').onclick = () => finish({ ...f })
+    body.querySelector('[data-off]').onclick = () => finish(null)
+    // jendela di samping supaya efek terlihat langsung
+    modal.close()
+    modal.classList.add('fx-side')
+    modal.show()
+    // event close dari modal.close() di atas datang belakangan, jadi pendengar dipasang sesudahnya
+    setTimeout(() => modal.addEventListener('close', () => {
+      modal.classList.remove('fx-side')
+      if (!done) { if (original) o.fx = original; else delete o.fx; resetEffects() }
+    }, { once: true }), 50)
+    fill()
+    show()
+  }
+
+  const edit = { on: false, mode: 'muka', sel: null, obj: null, stroke: null }
+  const panel = document.createElement('div')
+  panel.className = 'mesh-panel'
+  panel.hidden = true
+  const button = (a, label = a) => `<button class="vp-btn" data-a="${a}">${label}</button>`
+  panel.innerHTML = `<div>${['titik', 'sisi', 'muka'].map(v => button(v)).join('')}${button('pahat', 'tarik')}${button('tekan')}${button('haluskan', 'kuas halus')}${button('tutup', '✕')}</div>
+    <div>${['X−', 'X+', 'Y−', 'Y+', 'Z−', 'Z+'].map(v => button(v)).join('')}${button('extrude')}</div>
+    <div>${Object.keys(ops.modifiers).map(v => button(v)).join('')}${button('jatuh', 'Jatuhkan')}</div>`
+  view.append(panel)
+  const marks = new T.Points(new T.BufferGeometry(), new T.PointsMaterial({ color: 0x00e5ff, size: 10, sizeAttenuation: false, depthTest: false }))
+  marks.renderOrder = 9
+  world.add(marks)
+  const mark = () => {
+    const m = group.children[selected]
+    const pts = edit.sel && edit.obj === scene[selected] && m ? edit.sel.keys.map(k => m.localToWorld(new T.Vector3(...k.split(',').map(v => v / 16000)))) : []
+    marks.geometry.dispose()
+    marks.geometry = new T.BufferGeometry().setFromPoints(pts)
+    panel.querySelectorAll('[data-a]').forEach(b => b.classList.toggle('active', b.dataset.a === edit.mode))
+  }
+  const current = () => { const o = scene[selected]; if (!o || o.locked) throw new Error('Pilih objek yang tidak terkunci.'); return o }
+  const finish = () => { commit(); gizmo.detach(); mark() }
+  $('#btnMesh').onclick = () => { edit.on = !edit.on; panel.hidden = !edit.on; edit.sel = null; if (edit.on) { gizmo.detach(); msg('Ketuk objek terpilih: titik, sisi, muka, atau pahat') } else select(selected); mark() }
+  panel.onclick = e => {
+    const a = e.target.closest('[data-a]')?.dataset.a
+    if (!a) return
+    if (a === 'tutup') return $('#btnMesh').onclick()
+    if (['titik', 'sisi', 'muka', 'pahat', 'tekan', 'haluskan'].includes(a)) { edit.mode = a; edit.sel = null; return mark() }
+    try {
+      const o = current()
+      if (a === 'jatuh') {
+        const box = new T.Box3().setFromObject(group.children[selected])
+        o.anim = { speed: 1, amp: 0.5, axis: 'y', ...o.anim, type: 'keyframes', easing: 'linear', keys: ops.dropKeys(o, o.p[1] - box.min.y) }
+        animDuration = 2; animTime = 0; finish()
+        if (!animPlaying) togglePlay()
+        return
+      }
+      const q = ops.toEditable(o, group.children[selected].geometry)
+      if (ops.modifiers[a]) { o.geo = ops.encode(ops.modifiers[a](q)); edit.sel = null }
+      else {
+        if (!edit.sel || edit.obj !== o) return msg('Ketuk bagian objek dulu.')
+        let r
+        if (a === 'extrude') {
+          if (!edit.sel.tris) return msg('Extrude butuh mode muka.')
+          r = ops.extrude(q, edit.sel.tris)
+        } else {
+          const d = [0, 0, 0]
+          d['XYZ'.indexOf(a[0])] = a[1] === '+' ? 1600 : -1600
+          r = ops.move(q, edit.sel.keys, d)
+        }
+        o.geo = ops.encode(r.q)
+        edit.sel = { ...edit.sel, keys: r.keys }
+      }
+      finish()
+    } catch (err) { msg(err.message) }
+  }
+  const touch = e => {
+    const m = group.children[selected], box = canvas.getBoundingClientRect()
+    const ray = new T.Raycaster()
+    ray.setFromCamera({ x: ((e.clientX - box.x) * 2) / box.width - 1, y: 1 - ((e.clientY - box.y) * 2) / box.height }, camera)
+    const hit = m && ray.intersectObject(m)[0]
+    return hit && { m, hit, point: m.worldToLocal(hit.point.clone()).toArray().map(v => v * 16000) }
+  }
+  const brush = t => {
+    edit.stroke = ops.sculpt(edit.stroke, t.point, 6000, edit.mode === 'pahat' ? 'tarik' : edit.mode)
+    const g = new T.BufferGeometry()
+    g.setAttribute('position', new T.BufferAttribute(Float32Array.from(edit.stroke, v => v / 16000), 3))
+    g.computeVertexNormals()
+    t.m.geometry.dispose()
+    t.m.geometry = g
+  }
+  view.addEventListener('pointerdown', e => {
+    if (!edit.on || e.target !== canvas) return
+    let t = touch(e)
+    if (!t) return
+    e.stopPropagation()
+    try {
+      const o = current(), q = ops.toEditable(o, t.m.geometry)
+      edit.obj = o
+      if (['titik', 'sisi', 'muka'].includes(edit.mode)) {
+        edit.sel = ops.pick(q, t.hit.faceIndex, t.point, edit.mode)
+        finish()
+      } else {
+        // kuas butuh cukup titik, jadi mesh kasar dibagi dulu
+        edit.stroke = q
+        while (edit.stroke.length / 9 < 700) edit.stroke = ops.subdivide(edit.stroke)
+        canvas.setPointerCapture(e.pointerId)
+        brush(t)
+      }
+    } catch (err) { msg(err.message) }
+  }, true)
+  view.addEventListener('pointermove', e => { if (!edit.stroke) return; e.stopPropagation(); const t = touch(e); if (t) brush(t) }, true)
+  const release = e => { if (!edit.stroke) return; e.stopPropagation(); edit.obj.geo = ops.encode(edit.stroke); edit.stroke = null; finish() }
+  view.addEventListener('pointerup', release, true)
+  view.addEventListener('pointercancel', release, true)
+
+  $('#btnAsset').onclick = () => {
+    const body = openModal('Pustaka aset', `<div class="asset-grid">${Object.keys(assets).map(n => `<button class="mcp-btn" data-n="${n}">${n}</button>`).join('')}</div>`)
+    body.onclick = e => {
+      const n = e.target.dataset.n
+      if (!n) return
+      const parts = buildAsset(n, scene.length ? Math.min(100, new T.Box3().setFromObject(group).max.x + 3) : 0)
+      if (scene.length + parts.length > 500) return msg('Proyek penuh.')
+      selected = scene.length
+      scene.push(...parts)
+      body.onclick = null
+      modal.close()
+      commit()
+      msg(n + ' ditambahkan. Tekan putar untuk melihat gerakannya.')
+    }
+  }
+
+  $('#btnBulk').onclick = () => {
+    const body = openModal('Edit massal', `
+      <label class="bulk-all"><input type="checkbox" data-all> Pilih semua</label>
+      <div class="bulk-list">${scene.map((o, i) => `<label><input type="checkbox" value="${i}" ${o.locked ? 'disabled' : ''}> ${esc(o.name || o.kind)}</label>`).join('')}</div>
+      <label><input type="checkbox" data-usecolor> Warna <input type="color" data-color value="#e53955"></label>
+      <label>Skala kali <input class="prop-input" type="number" data-scale value="1" min="0.1" max="10" step="0.1"></label>
+      <label>Animasi <select class="prop-input" data-anim><option value="">Tetap</option>${['none','spin','float','bounce','pulse','sway'].map((v, i) => `<option value="${v}">${['Matikan','Putar','Melayang','Memantul','Denyut','Ayun'][i]}</option>`).join('')}</select></label>
+      <label>Tekstur dari gambar <input type="file" accept="image/*" data-file></label>
+      <label><input type="checkbox" data-unmap> Hapus tekstur gambar</label>
+      <label><input type="checkbox" data-useuv> Atur posisi tekstur (UV)</label>
+      ${[['x','Geser X',-1,1,0.05,0],['y','Geser Y',-1,1,0.05,0],['repeat','Ulang',0.1,10,0.1,1],['angle','Putar',-180,180,5,0]].map(([k, n, a, b, s, v]) => `<label class="fx-row">${n}<input type="range" data-uv="${k}" min="${a}" max="${b}" step="${s}" value="${v}"></label>`).join('')}
+      <button class="mcp-btn primary" data-ok>Terapkan</button><p role="status"></p>`)
+    const q = s => body.querySelector(s), boxes = [...body.querySelectorAll('.bulk-list input')]
+    boxes.forEach(b => { b.checked = +b.value === selected && !b.disabled })
+    q('[data-all]').onchange = e => boxes.forEach(b => { if (!b.disabled) b.checked = e.target.checked })
+    q('[data-ok]').onclick = async () => {
+      const list = boxes.filter(b => b.checked).map(b => scene[+b.value]), status = q('[role=status]')
+      if (!list.length) return status.textContent = 'Pilih minimal satu objek.'
+      let map
+      try {
+        const file = q('[data-file]').files[0]
+        if (file) {
+          const img = await createImageBitmap(file), c = document.createElement('canvas')
+          c.width = c.height = 512
+          c.getContext('2d').drawImage(img, 0, 0, 512, 512)
+          for (let quality = 0.88; !map || map.length > 200000; quality -= 0.12) {
+            if (quality < 0.3) throw new Error()
+            map = c.toDataURL('image/jpeg', quality)
+          }
+        }
+      } catch { return status.textContent = 'Gambar tidak bisa dibaca.' }
+      const total = scene.reduce((n, o) => n + ((map && list.includes(o) ? map : o.map)?.length || 0), 0)
+      if (map && total > 1200000) return status.textContent = 'Tekstur terlalu banyak. Pilih lebih sedikit objek.'
+      const k = Math.min(10, Math.max(0.1, +q('[data-scale]').value || 1)), type = q('[data-anim]').value
+      for (const o of list) {
+        if (map) { o.map = map; o.color = '#ffffff' }
+        if (q('[data-unmap]').checked) delete o.map
+        if (q('[data-useuv]').checked) o.uv = Object.fromEntries([...body.querySelectorAll('[data-uv]')].map(el => [el.dataset.uv, +el.value]))
+        if (q('[data-usecolor]').checked) o.color = q('[data-color]').value
+        o.s = o.s.map(v => v * k)
+        if (type) o.anim = { speed: 1, amp: 0.5, axis: 'y', easing: 'sine', keys: [], ...o.anim, type }
+      }
+      modal.close()
+      commit()
+      msg(`${list.length} objek diperbarui`)
+    }
+  }
+
+  $('#btnGroup').onclick = () => {
+    const i = selected, o = scene[i]
+    if (!o || o.locked) return msg('Pilih objek yang tidak terkunci.')
+    const inside = (c, seen = new Set()) => !!c && !seen.has(c) && (c === o || inside(scene.find(x => x.rigId && x.rigId === c.parentId), seen.add(c)))
+    const body = openModal('Grup dan pivot', `
+      <p data-name></p>
+      <label>Induk <select class="prop-input" data-parent><option value="">Tanpa induk</option>
+        ${scene.map((c, j) => inside(c) ? '' : `<option value="${j}" ${c.rigId && c.rigId === o.parentId ? 'selected' : ''}>${esc(c.name || c.kind)} (#${j})</option>`).join('')}</select></label>
+      <p>Pivot (X, Y, Z)</p>
+      <div class="pivot-row">${(o.pivot || o.bind?.p || o.p).map((v, k) => `<input class="prop-input" type="number" step="0.1" value="${+v.toFixed(3)}" aria-label="Pivot ${'XYZ'[k]}">`).join('')}</div>
+      <button class="mcp-btn primary" data-ok>Terapkan</button>`)
+    body.querySelector('[data-name]').textContent = 'Objek: ' + (o.name || o.kind)
+    body.querySelector('[data-ok]').onclick = () => {
+      const bind = c => { c.rigId ??= crypto.randomUUID(); c.bind ??= { p: [...c.p], r: [...c.r], s: [...c.s] } }
+      const v = body.querySelector('[data-parent]').value
+      if (v === '') delete o.parentId
+      else { const parent = scene[+v]; bind(parent); o.rigId ??= crypto.randomUUID(); o.parentId = parent.rigId }
+      const pv = [...body.querySelectorAll('.pivot-row input')].map(x => +x.value || 0)
+      if (pv.some((n, k) => Math.abs(n - (o.pivot || o.bind?.p || o.p)[k]) > 0.001)) { bind(o); o.pivot = pv }
+      modal.close()
+      commit()
+      msg('Grup dan pivot diterapkan')
+    }
+  }
   $('#btnLogout').onclick = async () => { await pending; if (!failed) exit(); else msg('Unduh proyek sebelum keluar.') }
   $('#wsAdd').onclick = () => openShapeLibrary()
   $('#wsDel').onclick = () => deleteObject()
@@ -1464,6 +2087,10 @@ export function start({ scene: initialScene, rev: initialRev, project, camera: i
     orbit.enabled = !drag
     if (!drag && gizmo.object && selected >= 0) {
       const m = gizmo.object
+      if (m.userData.rig) {
+        m.updateMatrix()
+        m.userData.rig.clone().invert().multiply(m.matrix).decompose(m.position, m.quaternion, m.scale)
+      }
       Object.assign(scene[selected], {
         p: m.position.toArray(),
         r: m.rotation.toArray().slice(0, 3),
@@ -1473,6 +2100,7 @@ export function start({ scene: initialScene, rev: initialRev, project, camera: i
       if (history.length > 50) history.shift()
       future = []
       save()
+      applyAnimationAt(animTime)
       renderProperties()
     }
   })
@@ -1493,6 +2121,7 @@ export function start({ scene: initialScene, rev: initialRev, project, camera: i
   window.addEventListener('keydown', e => {
     if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName) || modal.open) return
     const k = e.key.toLowerCase()
+    if (!e.ctrlKey && !e.metaKey && blenderKey(k, e)) return e.preventDefault()
     if((e.ctrlKey||e.metaKey)&&k==='s'){e.preventDefault();$('#saveProject').click();return}
     if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); undo(history, future) }
     else if ((e.ctrlKey || e.metaKey) && k === 'y') { e.preventDefault(); undo(future, history) }
@@ -1505,6 +2134,20 @@ export function start({ scene: initialScene, rev: initialRev, project, camera: i
     else if (k === 'delete' || k === 'backspace') deleteObject()
     else if (k === ' ') { e.preventDefault(); togglePlay() }
   })
+
+  // Pintasan seperti Blender: 1/3/7 sudut pandang, Tab edit, Z shading, X hapus, Shift+D duplikat.
+  function blenderKey(k, e) {
+    const views = { 1: [0, 0, 1], 3: [1, 0, 0], 7: [0, 1, 0] }
+    if (views[k]) look(...views[k])
+    else if (k === 'tab' && document.activeElement === document.body) $('#btnMesh').click()
+    else if (k === 'z') {
+      const b = [...view.querySelectorAll('[data-shade]')]
+      b[(b.findIndex(x => x.classList.contains('active')) + 1) % b.length].click()
+    } else if (k === 'x') deleteObject()
+    else if (e.shiftKey && k === 'd') duplicateObject()
+    else return false
+    return true
+  }
 
   const stick=$('#stick'),pad=stick.firstElementChild, held=new Set()
   $('#flight').hidden=localStorage.showStick==='false'
@@ -1520,6 +2163,30 @@ export function start({ scene: initialScene, rev: initialRev, project, camera: i
   stick.onpointerdown=e=>{if(stickId!==null)return;stickId=e.pointerId;stick.setPointerCapture(stickId);steer(e)}
   stick.onpointermove=steer
   stick.onlostpointercapture=()=>{stickId=null;xStick=yStick=0;pad.style.transform=''}
+  const fingers = new Map()
+  view.addEventListener('pointerdown', e => {
+    if (e.target !== canvas) return
+    const ours = stickId !== null
+    fingers.set(e.pointerId, { x: e.clientX, y: e.clientY, ours })
+    if (ours) { e.stopPropagation(); canvas.setPointerCapture(e.pointerId) }
+  }, true)
+  view.addEventListener('pointermove', e => {
+    const f = fingers.get(e.pointerId)
+    if (!f) return
+    const dx = e.clientX - f.x, dy = e.clientY - f.y
+    f.x = e.clientX
+    f.y = e.clientY
+    if (stickId === null && !f.ours) return
+    e.stopPropagation()
+    const look = new T.Spherical().setFromVector3(orbit.target.clone().sub(camera.position))
+    look.theta -= dx * 0.006
+    look.phi = T.MathUtils.clamp(look.phi + dy * 0.006, Math.PI - orbit.maxPolarAngle + 0.01, Math.PI - orbit.minPolarAngle - 0.01)
+    orbit.target.copy(camera.position).add(new T.Vector3().setFromSpherical(look))
+    camera.lookAt(orbit.target)
+  }, true)
+  const dropFinger = e => { const f = fingers.get(e.pointerId); fingers.delete(e.pointerId); if (f?.ours) e.stopPropagation() }
+  view.addEventListener('pointerup', dropFinger, true)
+  view.addEventListener('pointercancel', dropFinger, true)
   for(const b of root.querySelectorAll('[data-lift]')){
     b.onpointerdown=e=>{b.setPointerCapture(e.pointerId);lift=Number(b.dataset.lift)}
     b.onlostpointercapture=()=>lift=0
@@ -1545,7 +2212,7 @@ export function start({ scene: initialScene, rev: initialRev, project, camera: i
     if (animPlaying) {
       animTime += dt
       if (animTime > animDuration) {
-        if (animLoop) animTime %= animDuration
+        if (animLoop) { animTime %= animDuration; rec.sound(animTime) }
         else { animTime = animDuration; animPlaying = false }
       }
       applyAnimationAt(animTime)
@@ -1558,6 +2225,9 @@ export function start({ scene: initialScene, rev: initialRev, project, camera: i
     tickEffects(now*.001)
     fly(dt)
     orbit.update()
+    spinNav()
+    stepSpawns(now)
+    if (blender) floor.visible = false
     if (view.clientWidth) renderer.render(world, camera)
   })
 
